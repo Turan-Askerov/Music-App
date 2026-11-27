@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Music App",
-    "slug": "music-app",
+    "slug": "youtube-music-personal",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -57,7 +57,7 @@
     "owner": "turan-askerov",
     "extra": {
       "eas": {
-        "projectId": "e2e6f573-fbd5-448e-ac80-dfdaefb1d9cf"
+        "projectId": "da7f9239-9deb-4a53-b5fe-1605994d2ad0"
       }
     }
   }
