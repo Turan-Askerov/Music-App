@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useRef } from "react";
 import { Alert, Platform } from "react-native";
+import { isRunningInExpoGo } from "expo";
 import {
   AudioLockScreenOptions,
   AudioMetadata,
@@ -167,7 +168,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           shouldPlayInBackground: true,
           interruptionMode: "doNotMix",
         });
-        if (Platform.OS === "android") {
+        if (Platform.OS === "android" && !isRunningInExpoGo()) {
           await requestNotificationPermissionsAsync().catch(() => {});
         }
       } catch (e) {
@@ -291,12 +292,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!nextTrack) return;
 
       syncTrackSelection(nextTrack, true);
-      try {
-        playlist.updateLockScreenMetadata(
-          buildLockScreenMetadata(nextTrack, baseUrl, downloadedMapRef.current)
-        );
-      } catch (e) {
-        console.log("Kilit ekranı metadata güncelleme hatası:", e);
+      if (!isRunningInExpoGo()) {
+        try {
+          playlist.updateLockScreenMetadata(
+            buildLockScreenMetadata(nextTrack, baseUrl, downloadedMapRef.current)
+          );
+        } catch (e) {
+          console.log("Kilit ekranı metadata güncelleme hatası:", e);
+        }
       }
     });
   };
@@ -344,11 +347,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (existingPlaylist && shouldReuseQueue) {
         syncTrackSelection(track, true);
-        existingPlaylist.setActiveForLockScreen(
-          true,
-          buildLockScreenMetadata(track, url, downloadedMapRef.current),
-          LOCK_SCREEN_OPTIONS
-        );
+        if (!isRunningInExpoGo()) {
+          existingPlaylist.setActiveForLockScreen(
+            true,
+            buildLockScreenMetadata(track, url, downloadedMapRef.current),
+            LOCK_SCREEN_OPTIONS
+          );
+        }
         if (existingPlaylist.currentIndex === existingIndex) {
           await existingPlaylist.seekTo(0);
         } else {
@@ -397,11 +402,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       syncTrackSelection(track, true);
       setIsBuffering(true);
 
-      playlist.setActiveForLockScreen(
-        true,
-        buildLockScreenMetadata(track, url, downloadedMapRef.current),
-        LOCK_SCREEN_OPTIONS
-      );
+      if (!isRunningInExpoGo()) {
+        playlist.setActiveForLockScreen(
+          true,
+          buildLockScreenMetadata(track, url, downloadedMapRef.current),
+          LOCK_SCREEN_OPTIONS
+        );
+      }
 
       if (targetIndex > 0) {
         playlist.skipTo(targetIndex);

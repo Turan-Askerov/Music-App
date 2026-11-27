@@ -6,11 +6,11 @@ import {
   TouchableOpacity,
   Modal,
   StyleSheet,
-  SafeAreaView,
   Dimensions,
   ActivityIndicator,
   Alert,
 } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import Slider from "@react-native-community/slider";
 import { Ionicons } from "@expo/vector-icons";
 import { VideoView, useVideoPlayer } from "expo-video";
@@ -102,7 +102,8 @@ export const FullPlayer: React.FC = () => {
       presentationStyle="fullScreen"
       onRequestClose={closeFullPlayer}
     >
-      <SafeAreaView style={styles.container}>
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.container}>
         {/* Üst Başlık ve Klip/Şarkı Geçiş Butonları */}
         <View style={styles.topBar}>
           <TouchableOpacity onPress={closeFullPlayer} style={styles.topIconButton}>
@@ -269,7 +270,8 @@ export const FullPlayer: React.FC = () => {
             />
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+        </SafeAreaView>
+      </SafeAreaProvider>
     </Modal>
   );
 };
