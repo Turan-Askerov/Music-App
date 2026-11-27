@@ -1,0 +1,52 @@
+# Bağımlılıklar & Sanal Ortamlar
+**/node_modules/
+**/venv/
+.venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Expo / Build çıktıları
+**/.expo/
+**/dist/
+**/web-build/
+expo-env.d.ts
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.metro-health-check*
+*.tsbuildinfo
+mobile/ios/
+mobile/android/
+
+# Ortam değişkenleri & Yerel veritabanları
+backend/.env
+.env*.local
+
+# Mobil .env sadece port sabitler (EXPO_PORT=8082), gizli veri içermez
+!mobile/.env
+*.db
+*.sqlite
+*.sqlite3
+
+# Kişisel medya dosyaları & referans ekran görüntüleri
+media/audio/*
+!media/audio/.gitkeep
+media/covers/*
+!media/covers/.gitkeep
+media/videos/*
+!media/videos/.gitkeep
+web-prototype/src/imports/
+
+# Loglar & OS & IDE geçici dosyaları
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.log
+.DS_Store
+Thumbs.db
