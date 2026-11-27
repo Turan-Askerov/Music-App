@@ -29,7 +29,7 @@ def build_track_response(track: Track) -> TrackResponse:
         file_size_bytes=track.file_size_bytes,
         mime_type=track.mime_type,
         youtube_id=track.youtube_id,
-        cover_url=f"{base_api}/media/{track.id}/cover" if track.cover_path else None,
+        cover_url=f"{base_api}/media/{track.id}/cover",
         stream_url=f"{base_api}/media/{track.id}/stream",
         has_video=track.has_video,
         video_url=f"{base_api}/media/{track.id}/video" if track.has_video else None,

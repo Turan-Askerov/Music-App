@@ -47,11 +47,12 @@ const LOCK_SCREEN_OPTIONS: AudioLockScreenOptions = {
 };
 
 function buildLockScreenMetadata(track: Track, baseUrl: string): AudioMetadata {
+  const coverPath = track.cover_url || `/api/v1/media/${track.id}/cover`;
   return {
     title: track.title,
     artist: track.artist,
     albumTitle: track.album || undefined,
-    artworkUrl: getFullMediaUrl(baseUrl, track.cover_url) || undefined,
+    artworkUrl: getFullMediaUrl(baseUrl, coverPath) || undefined,
   };
 }
 

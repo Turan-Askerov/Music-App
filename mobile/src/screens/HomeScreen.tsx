@@ -5,6 +5,7 @@ import {
   FlatList,
   RefreshControl,
   ActivityIndicator,
+  TouchableOpacity,
   StyleSheet,
 } from "react-native";
 import { useQuery } from "@tanstack/react-query";
@@ -19,8 +20,9 @@ export const HomeScreen: React.FC = () => {
   const { currentTrack, playTrack, toggleLike, serverUrl } = usePlayer();
 
   const { data: tracks = [], isLoading, isRefetching, refetch, error } = useQuery({
-    queryKey: ["tracks", selectedMood],
+    queryKey: ["tracks", selectedMood, serverUrl],
     queryFn: () => fetchTracks({ mood: selectedMood || undefined }),
+    enabled: Boolean(serverUrl),
   });
 
   return (
@@ -38,6 +40,9 @@ export const HomeScreen: React.FC = () => {
           <Text style={styles.errorSubText}>
             Lütfen sağ üstteki ayarlar simgesinden doğru IP adresini girdiğinizden emin olun.
           </Text>
+          <TouchableOpacity style={styles.retryButton} onPress={() => refetch()}>
+            <Text style={styles.retryButtonText}>Tekrar Dene</Text>
+          </TouchableOpacity>
         </View>
       ) : tracks.length === 0 ? (
         <View style={styles.centerContainer}>
@@ -121,6 +126,18 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 8,
     lineHeight: 18,
+  },
+  retryButton: {
+    marginTop: 18,
+    backgroundColor: "#FF0A3D",
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 20,
+  },
+  retryButtonText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "700",
   },
   emptyTitle: {
     color: "#FFFFFF",

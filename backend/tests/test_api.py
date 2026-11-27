@@ -54,6 +54,11 @@ def test_upload_and_list_track():
     assert like_res.status_code == 200
     assert like_res.json()["is_liked"] is True
 
+    # Varsayılan kapak görseli kontrolü (kapak yüklenmemiş olsa bile PNG döner)
+    cover_res = client.get(f"/api/v1/media/{track_id}/cover")
+    assert cover_res.status_code == 200
+    assert cover_res.headers["content-type"].startswith("image/")
+
     # Medya stream test et (HTTP 200 veya 206)
     stream_res = client.get(f"/api/v1/media/{track_id}/stream")
     assert stream_res.status_code in [200, 206]

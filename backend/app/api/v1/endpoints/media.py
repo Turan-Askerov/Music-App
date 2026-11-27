@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.models.entities import Track
 
 router = APIRouter()
+DEFAULT_COVER_PATH = Path(__file__).resolve().parents[3] / "assets" / "default_cover.png"
 
 def send_partial_file(request: Request, path: Path, content_type: str) -> Response:
     """
@@ -94,16 +95,19 @@ def stream_audio(track_id: int, request: Request, db: Session = Depends(get_db))
 @router.get("/media/{track_id}/cover")
 def get_track_cover(track_id: int, db: Session = Depends(get_db)):
     track = db.query(Track).filter(Track.id == track_id).first()
-    if not track or not track.cover_path:
-        # Varsayılan boş kapak döndür
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Kapak görseli yok")
+    if not track:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parça bulunamadı")
 
-    cover_path = settings.media_path / "covers" / track.cover_path
-    if not cover_path.is_file():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Kapak dosyası diskte bulunamadı")
+    if track.cover_path:
+        cover_path = settings.media_path / "covers" / track.cover_path
+        if cover_path.is_file():
+            mime_type = mimetypes.guess_type(str(cover_path))[0] or "image/jpeg"
+            return FileResponse(str(cover_path), media_type=mime_type)
 
-    mime_type = mimetypes.guess_type(str(cover_path))[0] or "image/jpeg"
-    return FileResponse(str(cover_path), media_type=mime_type)
+    if DEFAULT_COVER_PATH.is_file():
+        return FileResponse(str(DEFAULT_COVER_PATH), media_type="image/png")
+
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Kapak görseli yok")
 
 @router.get("/media/{track_id}/video")
 def stream_video(track_id: int, request: Request, db: Session = Depends(get_db)):

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { PlayerProvider, usePlayer } from "./src/context/PlayerContext";
 import { Header } from "./src/components/Header";
 import { BottomNav } from "./src/components/BottomNav";
@@ -28,6 +28,12 @@ function MainApp() {
   const [activeTab, setActiveTab] = useState<MainTab>("home");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const { refreshServerUrl } = usePlayer();
+  const client = useQueryClient();
+
+  const handleServerSaved = async () => {
+    await refreshServerUrl();
+    await client.invalidateQueries();
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -60,7 +66,7 @@ function MainApp() {
       <ServerSettingsModal
         visible={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
-        onSaved={refreshServerUrl}
+        onSaved={handleServerSaved}
       />
     </SafeAreaView>
   );

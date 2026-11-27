@@ -19,9 +19,9 @@ export const SearchScreen: React.FC = () => {
   const { currentTrack, playTrack, toggleLike, serverUrl } = usePlayer();
 
   const { data: searchResults = [], isLoading } = useQuery({
-    queryKey: ["search", query],
+    queryKey: ["search", query, serverUrl],
     queryFn: () => fetchTracks({ q: query }),
-    enabled: query.trim().length > 0,
+    enabled: Boolean(serverUrl) && query.trim().length > 0,
   });
 
   return (

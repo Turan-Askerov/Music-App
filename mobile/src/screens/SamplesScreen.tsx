@@ -6,10 +6,11 @@ import { fetchTracks } from "../services/api";
 import { usePlayer } from "../context/PlayerContext";
 
 export const SamplesScreen: React.FC = () => {
-  const { playTrack } = usePlayer();
+  const { playTrack, serverUrl } = usePlayer();
   const { data: tracks = [] } = useQuery({
-    queryKey: ["tracks", "samples"],
+    queryKey: ["tracks", "samples", serverUrl],
     queryFn: () => fetchTracks(),
+    enabled: Boolean(serverUrl),
   });
 
   const randomTrack = tracks.length > 0 ? tracks[Math.floor(Math.random() * tracks.length)] : null;

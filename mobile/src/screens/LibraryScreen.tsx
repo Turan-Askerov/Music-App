@@ -20,15 +20,15 @@ export const LibraryScreen: React.FC = () => {
   const { currentTrack, playTrack, toggleLike, serverUrl } = usePlayer();
 
   const { data: likedTracks = [], isLoading: loadingLiked } = useQuery({
-    queryKey: ["tracks", "liked"],
+    queryKey: ["tracks", "liked", serverUrl],
     queryFn: () => fetchTracks({ liked: true }),
-    enabled: activeFilter === "liked",
+    enabled: Boolean(serverUrl) && activeFilter === "liked",
   });
 
   const { data: playlists = [], isLoading: loadingPlaylists } = useQuery({
-    queryKey: ["playlists"],
+    queryKey: ["playlists", serverUrl],
     queryFn: fetchPlaylists,
-    enabled: activeFilter === "playlists",
+    enabled: Boolean(serverUrl) && activeFilter === "playlists",
   });
 
   return (
