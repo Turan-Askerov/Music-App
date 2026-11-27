@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useEffect, useState, useRef } from "react";
-import { Platform } from "react-native";
+import React, { createContext, useContext, useEffect, useMemo, useState, useRef } from "react";
+import { Alert, Platform } from "react-native";
 import {
   AudioLockScreenOptions,
   AudioMetadata,
@@ -11,7 +11,15 @@ import {
   setAudioModeAsync,
 } from "expo-audio";
 import { Track } from "../types";
-import { getServerUrl, getFullMediaUrl, recordTrackPlay, toggleLikeTrack } from "../services/api";
+import { getServerUrl, recordTrackPlay, toggleLikeTrack } from "../services/api";
+import {
+  DownloadedTrackRecord,
+  downloadTrackToDevice,
+  loadDownloadedTracksMap,
+  removeDownloadedTrack,
+  resolveHybridAudioUri,
+  resolveHybridCoverUri,
+} from "../services/offlineStorage";
 
 interface PlayerContextType {
   currentTrack: Track | null;
@@ -25,6 +33,15 @@ interface PlayerContextType {
   mode: "audio" | "video";
   isFullPlayerOpen: boolean;
   serverUrl: string;
+  downloadedMap: Record<number, DownloadedTrackRecord>;
+  downloadedTracks: Track[];
+  totalDownloadedBytes: number;
+  downloadProgress: Record<number, number>;
+  isTrackDownloaded: (trackId: number) => boolean;
+  getCoverUri: (track: Track) => string | null;
+  downloadTrack: (track: Track) => Promise<void>;
+  downloadTracksBatch: (tracks: Track[]) => Promise<void>;
+  deleteDownloadedTrack: (trackId: number) => Promise<void>;
   playTrack: (track: Track, newQueue?: Track[]) => Promise<void>;
   togglePlay: () => void;
   seekTo: (seconds: number) => Promise<void>;
@@ -46,13 +63,17 @@ const LOCK_SCREEN_OPTIONS: AudioLockScreenOptions = {
   showSeekBackward: false,
 };
 
-function buildLockScreenMetadata(track: Track, baseUrl: string): AudioMetadata {
-  const coverPath = track.cover_url || `/api/v1/media/${track.id}/cover`;
+function buildLockScreenMetadata(
+  track: Track,
+  baseUrl: string,
+  downloadedMap: Record<number, DownloadedTrackRecord>
+): AudioMetadata {
+  const artworkUri = resolveHybridCoverUri(track, baseUrl, downloadedMap);
   return {
     title: track.title,
     artist: track.artist,
     albumTitle: track.album || undefined,
-    artworkUrl: getFullMediaUrl(baseUrl, coverPath) || undefined,
+    artworkUrl: artworkUri || undefined,
   };
 }
 
@@ -69,6 +90,10 @@ function areSameQueues(a: Track[], b: Track[]): boolean {
   return a.length === b.length && a.every((item, idx) => item.id === b[idx].id);
 }
 
+function areSameStringArrays(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((item, idx) => item === b[idx]);
+}
+
 const PlayerContext = createContext<PlayerContextType | null>(null);
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -83,6 +108,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [mode, setMode] = useState<"audio" | "video">("audio");
   const [isFullPlayerOpen, setIsFullPlayerOpen] = useState(false);
   const [serverUrl, setServerUrlState] = useState("");
+  const [downloadedMap, setDownloadedMap] = useState<Record<number, DownloadedTrackRecord>>({});
+  const [downloadProgress, setDownloadProgress] = useState<Record<number, number>>({});
 
   const playlistRef = useRef<AudioPlaylist | null>(null);
   const statusSubRef = useRef<{ remove: () => void } | null>(null);
@@ -90,7 +117,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const queueRef = useRef<Track[]>([]);
   const currentTrackRef = useRef<Track | null>(null);
   const serverUrlRef = useRef("");
-  const activeStreamBaseUrlRef = useRef("");
+  const activeStreamUrisRef = useRef<string[]>([]);
+  const downloadedMapRef = useRef<Record<number, DownloadedTrackRecord>>({});
+  const inFlightDownloadsRef = useRef<Set<number>>(new Set());
   const isRepeatRef = useRef(false);
   const isShuffleRef = useRef(false);
   const queueWasShuffledRef = useRef(false);
@@ -104,6 +133,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const existing = playlistRef.current;
     playlistRef.current = null;
+    activeStreamUrisRef.current = [];
     if (existing) {
       try {
         existing.clearLockScreenControls();
@@ -119,12 +149,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     let mounted = true;
-    async function initAudio() {
+    async function initAudioAndOffline() {
       try {
-        const url = await getServerUrl();
+        const [url, offlineIndex] = await Promise.all([
+          getServerUrl(),
+          loadDownloadedTracksMap(),
+        ]);
         if (mounted) {
           setServerUrlState(url);
           serverUrlRef.current = url;
+          setDownloadedMap(offlineIndex);
+          downloadedMapRef.current = offlineIndex;
         }
         // Arka planda oynatma ve Android Media3 kilit ekranı oturumu
         await setAudioModeAsync({
@@ -139,17 +174,87 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         console.log("Audio başlatma:", e);
       }
     }
-    initAudio();
+    initAudioAndOffline();
     return () => {
       mounted = false;
       disposePlaylist();
     };
   }, []);
 
+  const downloadedTracks = useMemo(
+    () =>
+      Object.values(downloadedMap)
+        .sort((a, b) => b.downloadedAt.localeCompare(a.downloadedAt))
+        .map(item => item.track),
+    [downloadedMap]
+  );
+
+  const totalDownloadedBytes = useMemo(
+    () => Object.values(downloadedMap).reduce((sum, item) => sum + (item.downloadedBytes || 0), 0),
+    [downloadedMap]
+  );
+
+  const isTrackDownloaded = (trackId: number): boolean => Boolean(downloadedMap[trackId]);
+
+  const getCoverUri = (track: Track): string | null =>
+    resolveHybridCoverUri(track, serverUrl, downloadedMap);
+
   const refreshServerUrl = async () => {
     const url = await getServerUrl();
     setServerUrlState(url);
     serverUrlRef.current = url;
+  };
+
+  const downloadTrack = async (track: Track) => {
+    if (inFlightDownloadsRef.current.has(track.id) || downloadedMapRef.current[track.id]) {
+      return;
+    }
+
+    inFlightDownloadsRef.current.add(track.id);
+    setDownloadProgress(prev => ({ ...prev, [track.id]: 0.02 }));
+
+    try {
+      const url = serverUrlRef.current || (await getServerUrl());
+      const record = await downloadTrackToDevice(track, url, ratio => {
+        setDownloadProgress(prev => ({ ...prev, [track.id]: ratio }));
+      });
+      setDownloadedMap(prev => {
+        const next = { ...prev, [track.id]: record };
+        downloadedMapRef.current = next;
+        return next;
+      });
+    } catch (e: any) {
+      Alert.alert(
+        "İndirme Başarısız",
+        e?.message || "Şarkı cihaza indirilemedi. Sunucu bağlantısını kontrol edin."
+      );
+    } finally {
+      inFlightDownloadsRef.current.delete(track.id);
+      setDownloadProgress(prev => {
+        const next = { ...prev };
+        delete next[track.id];
+        return next;
+      });
+    }
+  };
+
+  const downloadTracksBatch = async (tracks: Track[]) => {
+    const missing = tracks.filter(
+      t => !downloadedMapRef.current[t.id] && !inFlightDownloadsRef.current.has(t.id)
+    );
+    for (const track of missing) {
+      await downloadTrack(track);
+    }
+  };
+
+  const deleteDownloadedTrack = async (trackId: number) => {
+    try {
+      const nextMap = await removeDownloadedTrack(trackId);
+      setDownloadedMap(nextMap);
+      downloadedMapRef.current = nextMap;
+    } catch (e) {
+      console.log("İndirilen parça silme hatası:", e);
+    }
   };
 
   const syncTrackSelection = (track: Track, recordPlay = true) => {
@@ -187,7 +292,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       syncTrackSelection(nextTrack, true);
       try {
-        playlist.updateLockScreenMetadata(buildLockScreenMetadata(nextTrack, baseUrl));
+        playlist.updateLockScreenMetadata(
+          buildLockScreenMetadata(nextTrack, baseUrl, downloadedMapRef.current)
+        );
       } catch (e) {
         console.log("Kilit ekranı metadata güncelleme hatası:", e);
       }
@@ -196,27 +303,50 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const playTrack = async (track: Track, newQueue?: Track[]) => {
     try {
-      const url = await getServerUrl();
+      const url = serverUrlRef.current || (await getServerUrl());
       serverUrlRef.current = url;
       setServerUrlState(url);
 
-      const directStreamUrl = getFullMediaUrl(url, track.stream_url);
-      if (!directStreamUrl) return;
+      const resolvedTrackUri = resolveHybridAudioUri(track, url, downloadedMapRef.current);
+      if (!resolvedTrackUri) return;
 
-      // Eğer mevcut kuyruktaki bir parçaysa ve sunucu URL'i değişmediyse playlist'i sıfırlamadan geçiş yap
+      const rawQueue = newQueue
+        ? newQueue
+        : queueRef.current.some(t => t.id === track.id)
+          ? queueRef.current
+          : [...queueRef.current, track];
+
+      const playableEntries = rawQueue
+        .map(t => ({
+          track: t,
+          uri: resolveHybridAudioUri(t, url, downloadedMapRef.current),
+        }))
+        .filter((entry): entry is { track: Track; uri: string } => Boolean(entry.uri));
+
+      if (playableEntries.length === 0) return;
+
       const existingPlaylist = playlistRef.current;
       const existingIndex = queueRef.current.findIndex(t => t.id === track.id);
+      const naturalUris = playableEntries.map(e => e.uri);
       const shouldReuseQueue =
         Boolean(existingPlaylist) &&
-        activeStreamBaseUrlRef.current === url &&
         existingIndex !== -1 &&
-        (!newQueue || areSameQueues(newQueue, queueRef.current));
+        (!newQueue || areSameQueues(newQueue, queueRef.current)) &&
+        (isShuffleRef.current
+          ? queueWasShuffledRef.current &&
+            areSameStringArrays(
+              queueRef.current.map(
+                t => resolveHybridAudioUri(t, url, downloadedMapRef.current) || ""
+              ),
+              activeStreamUrisRef.current
+            )
+          : areSameStringArrays(naturalUris, activeStreamUrisRef.current));
 
       if (existingPlaylist && shouldReuseQueue) {
         syncTrackSelection(track, true);
         existingPlaylist.setActiveForLockScreen(
           true,
-          buildLockScreenMetadata(track, url),
+          buildLockScreenMetadata(track, url, downloadedMapRef.current),
           LOCK_SCREEN_OPTIONS
         );
         if (existingPlaylist.currentIndex === existingIndex) {
@@ -228,15 +358,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
-      const rawQueue = newQueue
-        ? newQueue
-        : queueRef.current.some(t => t.id === track.id)
-          ? queueRef.current
-          : [...queueRef.current, track];
-
-      const playableQueue = rawQueue.filter(t => Boolean(getFullMediaUrl(url, t.stream_url)));
-      if (playableQueue.length === 0) return;
-
+      const playableQueue = playableEntries.map(e => e.track);
       const orderedQueue = isShuffleRef.current
         ? shuffleWithLeadTrack(playableQueue, track)
         : playableQueue;
@@ -249,14 +371,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       disposePlaylist();
 
+      const resolvedUris = orderedQueue.map(
+        t => resolveHybridAudioUri(t, url, downloadedMapRef.current)!
+      );
+
       queueRef.current = orderedQueue;
       setQueue(orderedQueue);
-      activeStreamBaseUrlRef.current = url;
+      activeStreamUrisRef.current = resolvedUris;
       lastRecordedTrackIdRef.current = null;
 
       const loopMode: AudioPlaylistLoopMode = isRepeatRef.current ? "single" : "none";
-      const sources = orderedQueue.map(t => ({
-        uri: getFullMediaUrl(url, t.stream_url)!,
+      const sources = orderedQueue.map((t, index) => ({
+        uri: resolvedUris[index],
         name: t.title,
       }));
 
@@ -273,7 +399,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       playlist.setActiveForLockScreen(
         true,
-        buildLockScreenMetadata(track, url),
+        buildLockScreenMetadata(track, url, downloadedMapRef.current),
         LOCK_SCREEN_OPTIONS
       );
 
@@ -411,6 +537,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         mode,
         isFullPlayerOpen,
         serverUrl,
+        downloadedMap,
+        downloadedTracks,
+        totalDownloadedBytes,
+        downloadProgress,
+        isTrackDownloaded,
+        getCoverUri,
+        downloadTrack,
+        downloadTracksBatch,
+        deleteDownloadedTrack,
         playTrack,
         togglePlay,
         seekTo,

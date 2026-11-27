@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  ScrollView,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
@@ -10,14 +11,22 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { fetchTracks, fetchPlaylists } from "../services/api";
+import { formatBytes } from "../services/offlineStorage";
 import { SongRow } from "../components/SongRow";
 import { usePlayer } from "../context/PlayerContext";
 
-type LibraryFilter = "playlists" | "liked";
+type LibraryFilter = "downloads" | "liked" | "playlists";
 
 export const LibraryScreen: React.FC = () => {
-  const [activeFilter, setActiveFilter] = useState<LibraryFilter>("liked");
-  const { currentTrack, playTrack, toggleLike, serverUrl } = usePlayer();
+  const [activeFilter, setActiveFilter] = useState<LibraryFilter>("downloads");
+  const {
+    currentTrack,
+    playTrack,
+    toggleLike,
+    serverUrl,
+    downloadedTracks,
+    totalDownloadedBytes,
+  } = usePlayer();
 
   const { data: likedTracks = [], isLoading: loadingLiked } = useQuery({
     queryKey: ["tracks", "liked", serverUrl],
@@ -34,7 +43,32 @@ export const LibraryScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       {/* Filtre Butonları */}
-      <View style={styles.filterRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.filterScroll}
+        contentContainerStyle={styles.filterRow}
+      >
+        <TouchableOpacity
+          style={[styles.filterChip, activeFilter === "downloads" && styles.activeFilterChip]}
+          onPress={() => setActiveFilter("downloads")}
+        >
+          <Ionicons
+            name="arrow-down-circle"
+            size={14}
+            color={activeFilter === "downloads" ? "#000000" : "#22C55E"}
+            style={{ marginRight: 6 }}
+          />
+          <Text
+            style={[
+              styles.filterText,
+              activeFilter === "downloads" && styles.activeFilterText,
+            ]}
+          >
+            İndirilenler ({downloadedTracks.length})
+          </Text>
+        </TouchableOpacity>
+
         <TouchableOpacity
           style={[styles.filterChip, activeFilter === "liked" && styles.activeFilterChip]}
           onPress={() => setActiveFilter("liked")}
@@ -51,7 +85,7 @@ export const LibraryScreen: React.FC = () => {
               activeFilter === "liked" && styles.activeFilterText,
             ]}
           >
-            Beğenilen Şarkılar
+            Beğenilenler
           </Text>
         </TouchableOpacity>
 
@@ -74,10 +108,50 @@ export const LibraryScreen: React.FC = () => {
             Çalma Listeleri
           </Text>
         </TouchableOpacity>
-      </View>
+      </ScrollView>
 
       {/* İçerik */}
-      {activeFilter === "liked" ? (
+      {activeFilter === "downloads" ? (
+        downloadedTracks.length === 0 ? (
+          <View style={styles.centerContainer}>
+            <Ionicons name="cloud-offline-outline" size={48} color="#555555" />
+            <Text style={styles.emptyTitle}>Henüz indirilen şarkı yok</Text>
+            <Text style={styles.emptySubtitle}>
+              İnternetsiz dinlemek için şarkıların yanındaki indirme (↓) simgesine dokunun.
+            </Text>
+          </View>
+        ) : (
+          <View style={{ flex: 1 }}>
+            <View style={styles.downloadsHeader}>
+              <Text style={styles.downloadsMeta}>
+                {downloadedTracks.length} parça · {formatBytes(totalDownloadedBytes)}
+              </Text>
+              <TouchableOpacity
+                style={styles.playAllButton}
+                onPress={() => playTrack(downloadedTracks[0], downloadedTracks)}
+              >
+                <Ionicons name="play" size={14} color="#000000" style={{ marginRight: 4 }} />
+                <Text style={styles.playAllText}>Tümünü Çal</Text>
+              </TouchableOpacity>
+            </View>
+
+            <FlatList
+              data={downloadedTracks}
+              keyExtractor={item => String(item.id)}
+              renderItem={({ item }) => (
+                <SongRow
+                  track={item}
+                  serverUrl={serverUrl}
+                  onPress={() => playTrack(item, downloadedTracks)}
+                  onLikePress={() => toggleLike(item)}
+                  isCurrentlyPlaying={currentTrack?.id === item.id}
+                />
+              )}
+              contentContainerStyle={styles.listContent}
+            />
+          </View>
+        )
+      ) : activeFilter === "liked" ? (
         loadingLiked ? (
           <View style={styles.centerContainer}>
             <ActivityIndicator size="small" color="#FF0A3D" />
@@ -106,34 +180,32 @@ export const LibraryScreen: React.FC = () => {
             contentContainerStyle={styles.listContent}
           />
         )
+      ) : loadingPlaylists ? (
+        <View style={styles.centerContainer}>
+          <ActivityIndicator size="small" color="#FF0A3D" />
+        </View>
+      ) : playlists.length === 0 ? (
+        <View style={styles.centerContainer}>
+          <Ionicons name="folder-open-outline" size={48} color="#555555" />
+          <Text style={styles.emptyTitle}>Çalma listesi bulunamadı</Text>
+        </View>
       ) : (
-        loadingPlaylists ? (
-          <View style={styles.centerContainer}>
-            <ActivityIndicator size="small" color="#FF0A3D" />
-          </View>
-        ) : playlists.length === 0 ? (
-          <View style={styles.centerContainer}>
-            <Ionicons name="folder-open-outline" size={48} color="#555555" />
-            <Text style={styles.emptyTitle}>Çalma listesi bulunamadı</Text>
-          </View>
-        ) : (
-          <FlatList
-            data={playlists}
-            keyExtractor={item => String(item.id)}
-            renderItem={({ item }) => (
-              <View style={styles.playlistRow}>
-                <View style={styles.playlistIcon}>
-                  <Ionicons name="musical-notes" size={24} color="#FFFFFF" />
-                </View>
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={styles.playlistName}>{item.name}</Text>
-                  <Text style={styles.playlistMeta}>{item.track_count} parça</Text>
-                </View>
+        <FlatList
+          data={playlists}
+          keyExtractor={item => String(item.id)}
+          renderItem={({ item }) => (
+            <View style={styles.playlistRow}>
+              <View style={styles.playlistIcon}>
+                <Ionicons name="musical-notes" size={24} color="#FFFFFF" />
               </View>
-            )}
-            contentContainerStyle={styles.listContent}
-          />
-        )
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.playlistName}>{item.name}</Text>
+                <Text style={styles.playlistMeta}>{item.track_count} parça</Text>
+              </View>
+            </View>
+          )}
+          contentContainerStyle={styles.listContent}
+        />
       )}
     </View>
   );
@@ -143,6 +215,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#000000",
+  },
+  filterScroll: {
+    flexGrow: 0,
   },
   filterRow: {
     flexDirection: "row",
@@ -171,6 +246,32 @@ const styles = StyleSheet.create({
   },
   activeFilterText: {
     color: "#000000",
+    fontWeight: "700",
+  },
+  downloadsHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 10,
+  },
+  downloadsMeta: {
+    color: "#AAAAAA",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  playAllButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
+  playAllText: {
+    color: "#000000",
+    fontSize: 12,
     fontWeight: "700",
   },
   centerContainer: {

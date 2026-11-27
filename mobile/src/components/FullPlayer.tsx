@@ -8,6 +8,8 @@ import {
   StyleSheet,
   SafeAreaView,
   Dimensions,
+  ActivityIndicator,
+  Alert,
 } from "react-native";
 import Slider from "@react-native-community/slider";
 import { Ionicons } from "@expo/vector-icons";
@@ -45,6 +47,11 @@ export const FullPlayer: React.FC = () => {
     setMode,
     closeFullPlayer,
     toggleLike,
+    getCoverUri,
+    isTrackDownloaded,
+    downloadProgress,
+    downloadTrack,
+    deleteDownloadedTrack,
   } = usePlayer();
 
   const [isSliding, setIsSliding] = useState(false);
@@ -61,8 +68,32 @@ export const FullPlayer: React.FC = () => {
 
   if (!currentTrack) return null;
 
-  const coverUrl = getFullMediaUrl(serverUrl, currentTrack.cover_url);
+  const coverUrl = getCoverUri(currentTrack);
+  const downloaded = isTrackDownloaded(currentTrack.id);
+  const isDownloading = downloadProgress[currentTrack.id] !== undefined;
   const currentPos = isSliding ? sliderValue : currentTime;
+
+  const handleDownloadPress = () => {
+    if (isDownloading) return;
+    if (downloaded) {
+      Alert.alert(
+        "Çevrimdışı Parçayı Sil",
+        `"${currentTrack.title}" cihaz hafızasından kaldırılsın mı?`,
+        [
+          { text: "İptal", style: "cancel" },
+          {
+            text: "Sil",
+            style: "destructive",
+            onPress: () => {
+              deleteDownloadedTrack(currentTrack.id);
+            },
+          },
+        ]
+      );
+      return;
+    }
+    downloadTrack(currentTrack);
+  };
 
   return (
     <Modal
@@ -150,6 +181,21 @@ export const FullPlayer: React.FC = () => {
               {currentTrack.artist} {currentTrack.album ? `· ${currentTrack.album}` : ""}
             </Text>
           </View>
+
+          <TouchableOpacity
+            onPress={handleDownloadPress}
+            style={styles.likeButton}
+          >
+            {isDownloading ? (
+              <ActivityIndicator size="small" color="#FF0A3D" />
+            ) : (
+              <Ionicons
+                name={downloaded ? "checkmark-circle" : "arrow-down-circle-outline"}
+                size={26}
+                color={downloaded ? "#22C55E" : "#FFFFFF"}
+              />
+            )}
+          </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => toggleLike(currentTrack)}

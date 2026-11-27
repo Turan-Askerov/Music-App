@@ -16,13 +16,21 @@ import { usePlayer } from "../context/PlayerContext";
 
 export const SearchScreen: React.FC = () => {
   const [query, setQuery] = useState("");
-  const { currentTrack, playTrack, toggleLike, serverUrl } = usePlayer();
+  const { currentTrack, playTrack, toggleLike, serverUrl, downloadedTracks } = usePlayer();
 
-  const { data: searchResults = [], isLoading } = useQuery({
+  const { data: searchResults = [], isLoading, isError } = useQuery({
     queryKey: ["search", query, serverUrl],
     queryFn: () => fetchTracks({ q: query }),
     enabled: Boolean(serverUrl) && query.trim().length > 0,
   });
+
+  const qLower = query.trim().toLowerCase();
+  const offlineResults = qLower
+    ? downloadedTracks.filter(t =>
+        `${t.title} ${t.artist} ${t.album || ""}`.toLowerCase().includes(qLower)
+      )
+    : [];
+  const displayedResults = isError ? offlineResults : searchResults;
 
   return (
     <View style={styles.container}>
@@ -49,19 +57,19 @@ export const SearchScreen: React.FC = () => {
         <View style={styles.centerContainer}>
           <ActivityIndicator size="small" color="#FF0A3D" />
         </View>
-      ) : query.trim().length > 0 && searchResults.length === 0 ? (
+      ) : query.trim().length > 0 && displayedResults.length === 0 ? (
         <View style={styles.centerContainer}>
           <Text style={styles.noResultText}>"{query}" ile eşleşen parça bulunamadı</Text>
         </View>
       ) : (
         <FlatList
-          data={searchResults}
+          data={displayedResults}
           keyExtractor={item => String(item.id)}
           renderItem={({ item }) => (
             <SongRow
               track={item}
               serverUrl={serverUrl}
-              onPress={() => playTrack(item, searchResults)}
+              onPress={() => playTrack(item, displayedResults)}
               onLikePress={() => toggleLike(item)}
               isCurrentlyPlaying={currentTrack?.id === item.id}
             />

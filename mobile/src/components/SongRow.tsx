@@ -1,12 +1,20 @@
 import React from "react";
-import { View, Text, Image, TouchableOpacity, StyleSheet } from "react-native";
+import {
+  View,
+  Text,
+  Image,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+  StyleSheet,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Track } from "../types";
-import { getFullMediaUrl } from "../services/api";
+import { usePlayer } from "../context/PlayerContext";
 
 interface SongRowProps {
   track: Track;
-  serverUrl: string;
+  serverUrl?: string;
   onPress: () => void;
   onLikePress: () => void;
   isCurrentlyPlaying?: boolean;
@@ -14,12 +22,44 @@ interface SongRowProps {
 
 export const SongRow: React.FC<SongRowProps> = ({
   track,
-  serverUrl,
   onPress,
   onLikePress,
   isCurrentlyPlaying,
 }) => {
-  const coverUrl = getFullMediaUrl(serverUrl, track.cover_url);
+  const {
+    getCoverUri,
+    isTrackDownloaded,
+    downloadProgress,
+    downloadTrack,
+    deleteDownloadedTrack,
+  } = usePlayer();
+
+  const coverUrl = getCoverUri(track);
+  const downloaded = isTrackDownloaded(track.id);
+  const progress = downloadProgress[track.id];
+  const isDownloading = progress !== undefined;
+
+  const handleDownloadPress = () => {
+    if (isDownloading) return;
+    if (downloaded) {
+      Alert.alert(
+        "Çevrimdışı Parçayı Sil",
+        `"${track.title}" cihaz hafızasından kaldırılsın mı?`,
+        [
+          { text: "İptal", style: "cancel" },
+          {
+            text: "Sil",
+            style: "destructive",
+            onPress: () => {
+              deleteDownloadedTrack(track.id);
+            },
+          },
+        ]
+      );
+      return;
+    }
+    downloadTrack(track);
+  };
 
   return (
     <TouchableOpacity style={styles.container} onPress={onPress} activeOpacity={0.7}>
@@ -46,9 +86,24 @@ export const SongRow: React.FC<SongRowProps> = ({
           {track.title}
         </Text>
         <Text style={styles.subtitle} numberOfLines={1}>
-          {track.artist} {track.year ? `· ${track.year}` : ""} {track.has_video ? "🎬" : ""}
+          {track.artist}
+          {track.year ? ` · ${track.year}` : ""}
+          {downloaded ? " · Çevrimdışı" : ""}
+          {track.has_video ? " 🎬" : ""}
         </Text>
       </View>
+
+      <TouchableOpacity onPress={handleDownloadPress} style={styles.actionButton}>
+        {isDownloading ? (
+          <ActivityIndicator size="small" color="#FF0A3D" />
+        ) : (
+          <Ionicons
+            name={downloaded ? "checkmark-circle" : "arrow-down-circle-outline"}
+            size={21}
+            color={downloaded ? "#22C55E" : "#999999"}
+          />
+        )}
+      </TouchableOpacity>
 
       <TouchableOpacity onPress={onLikePress} style={styles.actionButton}>
         <Ionicons
@@ -56,10 +111,6 @@ export const SongRow: React.FC<SongRowProps> = ({
           size={20}
           color={track.is_liked ? "#FF0A3D" : "#777777"}
         />
-      </TouchableOpacity>
-
-      <TouchableOpacity style={styles.actionButton}>
-        <Ionicons name="ellipsis-vertical" size={18} color="#888888" />
       </TouchableOpacity>
     </TouchableOpacity>
   );

@@ -6,14 +6,16 @@ import { fetchTracks } from "../services/api";
 import { usePlayer } from "../context/PlayerContext";
 
 export const SamplesScreen: React.FC = () => {
-  const { playTrack, serverUrl } = usePlayer();
+  const { playTrack, serverUrl, downloadedTracks } = usePlayer();
   const { data: tracks = [] } = useQuery({
     queryKey: ["tracks", "samples", serverUrl],
     queryFn: () => fetchTracks(),
     enabled: Boolean(serverUrl),
   });
 
-  const randomTrack = tracks.length > 0 ? tracks[Math.floor(Math.random() * tracks.length)] : null;
+  const sourceTracks = tracks.length > 0 ? tracks : downloadedTracks;
+  const randomTrack =
+    sourceTracks.length > 0 ? sourceTracks[Math.floor(Math.random() * sourceTracks.length)] : null;
 
   return (
     <View style={styles.container}>
@@ -27,7 +29,7 @@ export const SamplesScreen: React.FC = () => {
         {randomTrack && (
           <TouchableOpacity
             style={styles.randomPlayButton}
-            onPress={() => playTrack(randomTrack, tracks)}
+            onPress={() => playTrack(randomTrack, sourceTracks)}
           >
             <Ionicons name="shuffle" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
             <Text style={styles.randomPlayText}>Rastgele Çal: {randomTrack.title}</Text>

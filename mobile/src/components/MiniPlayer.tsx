@@ -2,14 +2,13 @@ import React from "react";
 import { View, Text, Image, TouchableOpacity, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { usePlayer } from "../context/PlayerContext";
-import { getFullMediaUrl } from "../services/api";
 
 export const MiniPlayer: React.FC = () => {
-  const { currentTrack, isPlaying, togglePlay, skipNext, openFullPlayer, serverUrl, currentTime, duration } = usePlayer();
+  const { currentTrack, isPlaying, togglePlay, skipNext, openFullPlayer, getCoverUri, currentTime, duration } = usePlayer();
 
   if (!currentTrack) return null;
 
-  const coverUrl = getFullMediaUrl(serverUrl, currentTrack.cover_url);
+  const coverUrl = getCoverUri(currentTrack);
   const progressRatio = duration > 0 ? Math.min(1, currentTime / duration) : 0;
 
   return (

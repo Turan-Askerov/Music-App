@@ -18,7 +18,7 @@ import { MainTab } from "./src/types";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: 0,
       refetchOnWindowFocus: false,
     },
   },
