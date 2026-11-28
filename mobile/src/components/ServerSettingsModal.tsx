@@ -10,7 +10,12 @@ import {
   Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { getServerUrl, setServerUrl, checkServerHealth } from "../services/api";
+import {
+  getServerUrl,
+  setServerUrl,
+  checkServerHealth,
+  getDetectedExpoBackendUrl,
+} from "../services/api";
 
 interface ServerSettingsModalProps {
   visible: boolean;
@@ -24,17 +29,35 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
   onSaved,
 }) => {
   const [urlInput, setUrlInput] = useState("");
+  const [detectedUrl, setDetectedUrl] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string; activeDb?: string } | null>(null);
 
   useEffect(() => {
     if (visible) {
+      setDetectedUrl(getDetectedExpoBackendUrl());
       getServerUrl().then(url => {
         setUrlInput(url);
         setTestResult(null);
       });
     }
   }, [visible]);
+
+  const handleUseDetected = async () => {
+    if (!detectedUrl) return;
+    setUrlInput(detectedUrl);
+    setTesting(true);
+    setTestResult(null);
+    try {
+      await setServerUrl(detectedUrl);
+      const res = await checkServerHealth();
+      setTestResult(res);
+    } catch (e: any) {
+      setTestResult({ ok: false, message: e.message });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const handleTest = async () => {
     setTesting(true);
@@ -81,6 +104,17 @@ export const ServerSettingsModal: React.FC<ServerSettingsModalProps> = ({
             autoCapitalize="none"
             autoCorrect={false}
           />
+
+          {detectedUrl && (
+            <TouchableOpacity style={styles.detectedBox} onPress={handleUseDetected}>
+              <Ionicons name="flash" size={16} color="#22C55E" />
+              <View style={{ flex: 1, marginLeft: 8 }}>
+                <Text style={styles.detectedTitle}>Algılanan Bilgisayar (Expo)</Text>
+                <Text style={styles.detectedUrl}>{detectedUrl}</Text>
+              </View>
+              <Text style={styles.detectedAction}>Kullan</Text>
+            </TouchableOpacity>
+          )}
 
           {testResult && (
             <View style={[styles.resultBox, testResult.ok ? styles.successBox : styles.errorBox]}>
@@ -169,7 +203,34 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     color: "#FFFFFF",
     fontSize: 14,
+    marginBottom: 12,
+  },
+  detectedBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(34, 197, 94, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(34, 197, 94, 0.35)",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     marginBottom: 16,
+  },
+  detectedTitle: {
+    color: "#22C55E",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  detectedUrl: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    marginTop: 1,
+  },
+  detectedAction: {
+    color: "#22C55E",
+    fontSize: 12,
+    fontWeight: "700",
+    marginLeft: 8,
   },
   resultBox: {
     flexDirection: "row",

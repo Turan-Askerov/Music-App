@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { NativeModules, Platform } from "react-native";
+import { getExpoGoProjectConfig, isRunningInExpoGo } from "expo";
 import { Track, Playlist } from "../types";
 
 const SERVER_URL_STORAGE_KEY = "@music_app_server_url";
@@ -6,6 +8,77 @@ const SERVER_URL_STORAGE_KEY = "@music_app_server_url";
 export const DEFAULT_SERVER_URL = "http://10.0.2.2:8001";
 
 let cachedServerUrl: string | null = null;
+
+function extractHost(value: string | null | undefined, requireHttp: boolean): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (requireHttp && !/^https?:\/\//i.test(trimmed)) return null;
+
+  const withoutProtocol = trimmed.replace(/^[a-zA-Z]+:\/\//, "");
+  const hostPort = withoutProtocol.split("/")[0];
+  const host = hostPort.startsWith("[") ? hostPort : hostPort.split(":")[0];
+
+  if (!host || host === "localhost" || host === "127.0.0.1" || host === "index.android.bundle") {
+    return null;
+  }
+  return host;
+}
+
+export function getDetectedExpoBackendUrl(): string | null {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined" && window.location?.hostname) {
+      const host = window.location.hostname;
+      if (host && host !== "localhost" && host !== "127.0.0.1") {
+        return `http://${host}:8001`;
+      }
+      return "http://localhost:8001";
+    }
+    return null;
+  }
+
+  try {
+    const config = getExpoGoProjectConfig();
+    const debuggerHost = extractHost(config?.debuggerHost, false);
+    if (debuggerHost) {
+      return `http://${debuggerHost}:8001`;
+    }
+  } catch {}
+
+  if (__DEV__ || isRunningInExpoGo()) {
+    try {
+      const scriptUrl: string | undefined =
+        NativeModules?.SourceCode?.getConstants?.()?.scriptURL ??
+        NativeModules?.SourceCode?.scriptURL;
+      const bundleHost = extractHost(scriptUrl, true);
+      if (bundleHost) {
+        return `http://${bundleHost}:8001`;
+      }
+    } catch {}
+  }
+
+  return null;
+}
+
+function isPrivateLanUrl(url: string): boolean {
+  const host = extractHost(url, true);
+  if (!host) return false;
+  return (
+    host === "10.0.2.2" ||
+    host.startsWith("192.168.") ||
+    host.startsWith("10.") ||
+    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)
+  );
+}
+
+async function isBackendReachable(baseUrl: string, timeoutMs: number = 1200): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(`${baseUrl}/api/v1/health`, { method: "GET" }, timeoutMs);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 async function fetchWithTimeout(
   url: string,
@@ -23,8 +96,31 @@ async function fetchWithTimeout(
 
 export async function getServerUrl(): Promise<string> {
   if (cachedServerUrl) return cachedServerUrl;
+
   const stored = await AsyncStorage.getItem(SERVER_URL_STORAGE_KEY);
-  cachedServerUrl = stored || DEFAULT_SERVER_URL;
+  const detected = getDetectedExpoBackendUrl();
+
+  if (!stored) {
+    cachedServerUrl = detected || DEFAULT_SERVER_URL;
+    return cachedServerUrl;
+  }
+
+  // Expo Go'da bilgisayarın yerel ağ IP'si değişmişse otomatik algılanan yeni IP'ye geç
+  if (
+    isRunningInExpoGo() &&
+    detected &&
+    stored !== detected &&
+    isPrivateLanUrl(stored)
+  ) {
+    const detectedAlive = await isBackendReachable(detected, 1200);
+    if (detectedAlive) {
+      await AsyncStorage.setItem(SERVER_URL_STORAGE_KEY, detected);
+      cachedServerUrl = detected;
+      return cachedServerUrl;
+    }
+  }
+
+  cachedServerUrl = stored;
   return cachedServerUrl;
 }
 

@@ -141,12 +141,29 @@ check_and_free_ports() {
     esac
 }
 
+# Aktif yerel ağ (LAN) IP adresini bul (Docker bridge 172.17.x.x hariç)
+get_lan_ip() {
+    local ip=""
+    if command -v ip >/dev/null 2>&1; then
+        ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") {print $(i+1); exit}}' || true)
+    fi
+    if [ -z "$ip" ] && command -v hostname >/dev/null 2>&1; then
+        ip=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | grep -v '^172\.17\.' | head -n1 || true)
+    fi
+    echo "$ip"
+}
+
+LAN_IP="$(get_lan_ip)"
+
 # Sadece Backend modu
 if [ "$MODE" = "backend" ]; then
     check_and_free_ports
     setup_backend
     echo "[*] Yalnızca FastAPI Backend başlatılıyor (Port 8001)..."
-    echo "[*] API Dokümantasyonu: http://localhost:8001/docs"
+    echo "[*] API Dokümantasyonu : http://localhost:8001/docs"
+    if [ -n "$LAN_IP" ]; then
+        echo "[*] Telefon Bağlantısı : http://${LAN_IP}:8001"
+    fi
     cd "$PROJECT_ROOT/backend"
     exec ./venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
 fi
@@ -181,6 +198,9 @@ if [ "$MODE" = "no-mobile" ]; then
     echo "🎵 Music App: Backend + Web Başlatılıyor"
     echo "==============================================="
     echo "[1/2] FastAPI Backend başlatılıyor (http://localhost:8001)..."
+    if [ -n "$LAN_IP" ]; then
+        echo "      Telefon (LAN)      : http://${LAN_IP}:8001"
+    fi
     cd "$PROJECT_ROOT/backend"
     ./venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload &
     BACKEND_PID=$!
@@ -211,6 +231,9 @@ echo "==============================================="
 echo "[1/3] FastAPI Backend başlatılıyor..."
 echo "      Backend API        : http://localhost:8001"
 echo "      API Dokümantasyonu : http://localhost:8001/docs"
+if [ -n "$LAN_IP" ]; then
+    echo "      Telefon (LAN)      : http://${LAN_IP}:8001"
+fi
 
 cd "$PROJECT_ROOT/backend"
 ./venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload &
