@@ -29,3 +29,13 @@ export interface Playlist {
   track_count: number;
   created_at: string;
 }
+
+export interface HomeFeed {
+  mood: string | null;
+  total_tracks: number;
+  liked_count: number;
+  speed_dial: Track[];
+  forgotten_favourites: Track[];
+  quick_picks: Track[];
+  playlists: Playlist[];
+}

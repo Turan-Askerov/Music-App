@@ -162,14 +162,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setDownloadedMap(offlineIndex);
           downloadedMapRef.current = offlineIndex;
         }
-        // Arka planda oynatma ve Android Media3 kilit ekranı oturumu
-        await setAudioModeAsync({
-          playsInSilentMode: true,
-          shouldPlayInBackground: true,
-          interruptionMode: "doNotMix",
-        });
-        if (Platform.OS === "android" && !isRunningInExpoGo()) {
-          await requestNotificationPermissionsAsync().catch(() => {});
+        // Arka planda oynatma ve Android Media3 kilit ekranı oturumu (yalnızca native)
+        if (Platform.OS !== "web") {
+          await setAudioModeAsync({
+            playsInSilentMode: true,
+            shouldPlayInBackground: true,
+            interruptionMode: "doNotMix",
+          });
+          if (Platform.OS === "android" && !isRunningInExpoGo()) {
+            await requestNotificationPermissionsAsync().catch(() => {});
+          }
         }
       } catch (e) {
         console.log("Audio başlatma:", e);

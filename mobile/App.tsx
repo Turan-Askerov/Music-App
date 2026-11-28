@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
@@ -36,18 +36,26 @@ function MainApp() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.outerShell}>
+      <SafeAreaView style={[styles.safeArea, Platform.OS === "web" && styles.webFrame]}>
       <StatusBar style="light" />
 
-      {/* Üst Bar */}
-      <Header
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenSearch={() => setActiveTab("search")}
-      />
+      {/* Üst Bar (Ana Sayfa'da scroll ile birlikte kayar, diğer sekmelerde sabit kalır) */}
+      {activeTab !== "home" && (
+        <Header
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenSearch={() => setActiveTab("search")}
+        />
+      )}
 
       {/* Aktif Ekran */}
       <View style={styles.screenContainer}>
-        {activeTab === "home" && <HomeScreen />}
+        {activeTab === "home" && (
+          <HomeScreen
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenSearch={() => setActiveTab("search")}
+          />
+        )}
         {activeTab === "samples" && <SamplesScreen />}
         {activeTab === "search" && <SearchScreen />}
         {activeTab === "library" && <LibraryScreen />}
@@ -68,7 +76,8 @@ function MainApp() {
         onClose={() => setIsSettingsOpen(false)}
         onSaved={handleServerSaved}
       />
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 
@@ -85,9 +94,21 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  outerShell: {
+    flex: 1,
+    backgroundColor: "#0A0A0A",
+  },
   safeArea: {
     flex: 1,
     backgroundColor: "#000000",
+  },
+  webFrame: {
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: "#1A1A1A",
   },
   screenContainer: {
     flex: 1,

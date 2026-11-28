@@ -36,10 +36,34 @@ import { motion } from "motion/react";
 import { Song } from "./types/Song";
 import { useFastAlbumCovers } from "./hooks/useFastAlbumCovers";
 
-type MainTab = "home" | "samples" | "search" | "library" | "upgrade";
+type MainTab = "home" | "samples" | "search" | "library";
 type Screen = MainTab | "history" | "player";
 
 const BACKEND_URL = "http://localhost:8001";
+
+interface BackendHomeFeed {
+  mood: string | null;
+  total_tracks: number;
+  liked_count: number;
+  speedDial: Song[];
+  forgottenFavourites: Song[];
+  quickPicks: Song[];
+}
+
+function mapBackendTrack(t: any): Song {
+  return {
+    id: `backend-${t.id}`,
+    title: t.title,
+    artist: t.artist,
+    albumName: t.album || "Kişisel Arşiv",
+    year: t.year || 2024,
+    youtubeId: t.youtube_id || "",
+    albumCover: t.cover_url ? `${BACKEND_URL}${t.cover_url}` : "",
+    streamUrl: `${BACKEND_URL}${t.stream_url}`,
+    duration: t.duration_seconds,
+    isLiked: Boolean(t.is_liked),
+  };
+}
 
 const initialSongs: Song[] = [
   { id: "s1", title: "Je te laisserai des mots", artist: "Patrick Watson", albumName: "Better in the Shade", year: 2022, youtubeId: "", albumCover: "" },
@@ -61,11 +85,10 @@ const initialSongs: Song[] = [
 ];
 
 const navItems: Array<{ id: MainTab; label: string; icon: React.ElementType }> = [
-  { id: "home", label: "Home", icon: Home },
-  { id: "samples", label: "Samples", icon: Radio },
-  { id: "search", label: "Search", icon: Search },
-  { id: "library", label: "Library", icon: Bookmark },
-  { id: "upgrade", label: "Upgrade", icon: Play },
+  { id: "home", label: "Ana Sayfa", icon: Home },
+  { id: "samples", label: "Örnekler", icon: Radio },
+  { id: "search", label: "Ara", icon: Search },
+  { id: "library", label: "Kitaplık", icon: Bookmark },
 ];
 
 function formatTime(seconds: number): string {
@@ -122,30 +145,57 @@ function SongRow({
   song,
   cover,
   onSelect,
+  onLikePress,
+  isCurrentlyPlaying = false,
   compact = false,
 }: {
   song: Song;
   cover: string | null;
   onSelect: () => void;
+  onLikePress?: () => void;
+  isCurrentlyPlaying?: boolean;
   compact?: boolean;
 }) {
   return (
-    <button onClick={onSelect} className="flex w-full items-center gap-3 rounded-md px-1 py-2 text-left transition hover:bg-white/[0.06]">
-      <Cover song={song} url={cover} className={compact ? "h-12 w-12" : "h-14 w-14"} rounded="rounded-sm" />
-      <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-[15px] font-semibold leading-tight">{song.title}</span>
-        <span className="mt-1 block truncate text-[13px] text-white/55">{song.artist} · {song.year || 2024}</span>
-      </span>
-      <EllipsisVertical className="h-5 w-5 shrink-0 text-white/75" />
-    </button>
+    <div className="flex w-full items-center gap-3 rounded-md px-1 py-2 text-left transition hover:bg-white/[0.06]">
+      <button onClick={onSelect} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+        <div className="relative shrink-0">
+          <Cover song={song} url={cover} className={compact ? "h-12 w-12" : "h-14 w-14"} rounded="rounded-sm" />
+          {isCurrentlyPlaying && (
+            <span className="absolute inset-0 flex items-center justify-center rounded-sm bg-black/60 text-xs font-bold text-[#ff0a3d]">
+              ▶
+            </span>
+          )}
+        </div>
+        <span className="min-w-0 flex-1">
+          <span className={`line-clamp-1 text-[15px] font-semibold leading-tight ${isCurrentlyPlaying ? "text-[#ff0a3d]" : "text-white"}`}>
+            {song.title}
+          </span>
+          <span className="mt-1 block truncate text-[13px] text-white/55">{song.artist}{song.year ? ` · ${song.year}` : ""}</span>
+        </span>
+      </button>
+      {onLikePress && (
+        <button
+          onClick={onLikePress}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white/75 hover:bg-white/10"
+          title={song.isLiked ? "Beğeniyi kaldır" : "Beğen"}
+        >
+          <Heart className={`h-4 w-4 ${song.isLiked ? "fill-[#ff0a3d] text-[#ff0a3d]" : "text-white/55"}`} />
+        </button>
+      )}
+      <EllipsisVertical className="h-5 w-5 shrink-0 text-white/55" />
+    </div>
   );
 }
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("home");
   const [lastTab, setLastTab] = useState<MainTab>("home");
+  const [selectedMood, setSelectedMood] = useState<string | null>(null);
   const [backendSongs, setBackendSongs] = useState<Song[]>([]);
-  const [selectedSong, setSelectedSong] = useState<Song>(initialSongs[12]);
+  const [homeFeed, setHomeFeed] = useState<BackendHomeFeed | null>(null);
+  const [backendConnected, setBackendConnected] = useState<boolean>(true);
+  const [selectedSong, setSelectedSong] = useState<Song>(initialSongs[0]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [liked, setLiked] = useState(false);
   const [query, setQuery] = useState("");
@@ -155,42 +205,73 @@ export default function App() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Canlı backend parçalarını çek
-  const loadBackendSongs = async () => {
+  // Canlı backend ana sayfa ve parça verilerini çek
+  const loadBackendHome = async (mood: string | null = selectedMood) => {
     try {
-      const res = await fetch(`${BACKEND_URL}/api/v1/tracks`);
-      if (res.ok) {
-        const data = await res.json();
-        const mapped: Song[] = data.map((t: any) => ({
-          id: `backend-${t.id}`,
-          title: t.title,
-          artist: t.artist,
-          albumName: t.album || "Kişisel Arşiv",
-          year: t.year || 2024,
-          youtubeId: t.youtube_id || "",
-          albumCover: t.cover_url ? `${BACKEND_URL}${t.cover_url}` : "",
-          streamUrl: `${BACKEND_URL}${t.stream_url}`,
-          duration: t.duration_seconds,
-          isLiked: t.is_liked,
-        }));
-        setBackendSongs(mapped);
-        if (mapped.length > 0) {
-          // İlk backend şarkısını (Flowing Piano) otomatik seç
-          setSelectedSong(mapped[0]);
+      const qs = mood ? `?mood=${encodeURIComponent(mood)}` : "";
+      const [homeRes, tracksRes] = await Promise.all([
+        fetch(`${BACKEND_URL}/api/v1/home${qs}`),
+        fetch(`${BACKEND_URL}/api/v1/tracks`),
+      ]);
+      if (homeRes.ok) {
+        const homeData = await homeRes.json();
+        const mappedHome: BackendHomeFeed = {
+          mood: homeData.mood ?? null,
+          total_tracks: homeData.total_tracks ?? 0,
+          liked_count: homeData.liked_count ?? 0,
+          speedDial: (homeData.speed_dial || []).map(mapBackendTrack),
+          forgottenFavourites: (homeData.forgotten_favourites || []).map(mapBackendTrack),
+          quickPicks: (homeData.quick_picks || []).map(mapBackendTrack),
+        };
+        setHomeFeed(mappedHome);
+        setBackendConnected(true);
+
+        if (tracksRes.ok) {
+          const tracksData = await tracksRes.json();
+          const items = Array.isArray(tracksData) ? tracksData : tracksData.items || [];
+          const mappedTracks = items.map(mapBackendTrack);
+          setBackendSongs(mappedTracks);
+          if (mappedTracks.length > 0) {
+            setSelectedSong(prev => (prev.id.startsWith("backend-") ? prev : mappedTracks[0]));
+          }
+        } else if (mappedHome.quickPicks.length > 0) {
+          setBackendSongs(mappedHome.quickPicks);
         }
+      } else {
+        setBackendConnected(false);
       }
     } catch (err) {
-      console.warn("Backend verisi alınamadı, statik şarkılar devrede:", err);
+      console.warn("Backend verisi alınamadı, demo veriler devrede:", err);
+      setBackendConnected(false);
     }
   };
 
   useEffect(() => {
-    loadBackendSongs();
-  }, []);
+    loadBackendHome(selectedMood);
+  }, [selectedMood]);
 
   const allSongs = useMemo(() => {
-    return [...backendSongs, ...initialSongs];
-  }, [backendSongs]);
+    return backendConnected ? backendSongs : initialSongs;
+  }, [backendConnected, backendSongs]);
+
+  const toggleLikeSong = async (song: Song) => {
+    if (song.id.startsWith("backend-")) {
+      const numericId = song.id.replace("backend-", "");
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/v1/tracks/${numericId}/like`, { method: "POST" });
+        if (res.ok) {
+          await loadBackendHome(selectedMood);
+          if (selectedSong.id === song.id) {
+            setLiked(v => !v);
+          }
+          return;
+        }
+      } catch (e) {
+        console.warn("Beğenme güncellenemedi:", e);
+      }
+    }
+    if (selectedSong.id === song.id) setLiked(v => !v);
+  };
 
   const selectedIndex = Math.max(0, allSongs.findIndex(song => song.id === selectedSong.id));
   const { getCover } = useFastAlbumCovers({ songs: allSongs, centerIndex: selectedIndex, preloadRadius: 8 });
@@ -264,7 +345,7 @@ export default function App() {
       });
       if (res.ok) {
         const newTrack = await res.json();
-        await loadBackendSongs();
+        await loadBackendHome(selectedMood);
         alert(`"${newTrack.title}" başarıyla yüklendi ve eklendi!`);
       } else {
         alert("Yükleme başarısız oldu.");
@@ -311,7 +392,13 @@ export default function App() {
           <HomeScreen
             getCover={getCover}
             onPlay={playSong}
-            backendSongs={backendSongs}
+            onLike={toggleLikeSong}
+            currentSongId={selectedSong.id}
+            selectedMood={selectedMood}
+            onSelectMood={setSelectedMood}
+            homeFeed={homeFeed}
+            backendConnected={backendConnected}
+            onOpenSearch={() => openTab("search")}
             onUpload={() => fileInputRef.current?.click()}
           />
         )}
@@ -345,7 +432,6 @@ export default function App() {
           />
         )}
         {screen === "samples" && <SamplesScreen getCover={getCover} onPlay={playSong} />}
-        {screen === "upgrade" && <UpgradeScreen />}
         {screen === "player" && (
           <PlayerScreen
             song={selectedSong}
@@ -384,116 +470,208 @@ export default function App() {
 function HomeScreen({
   getCover,
   onPlay,
-  backendSongs = [],
+  onLike,
+  currentSongId,
+  selectedMood,
+  onSelectMood,
+  homeFeed,
+  backendConnected,
+  onOpenSearch,
   onUpload,
 }: {
   getCover: (song: Song) => string | null;
   onPlay: (song: Song, expand?: boolean) => void;
-  backendSongs?: Song[];
-  onUpload?: () => void;
+  onLike: (song: Song) => void;
+  currentSongId: string;
+  selectedMood: string | null;
+  onSelectMood: (mood: string | null) => void;
+  homeFeed: BackendHomeFeed | null;
+  backendConnected: boolean;
+  onOpenSearch: () => void;
+  onUpload: () => void;
 }) {
-  const moods = ["Sad", "Sleep", "Relax", "Energise", "Commute", "Feel good"];
+  const moods = ["Sad", "Relax", "Energise", "Sleep", "Commute", "Feel good", "Workout"];
+
+  const speedDial = backendConnected ? (homeFeed?.speedDial ?? []) : initialSongs.slice(0, 9);
+  const forgottenFavourites = backendConnected
+    ? (homeFeed?.forgottenFavourites ?? [])
+    : initialSongs.slice(0, 6);
+  const quickPicks = backendConnected ? (homeFeed?.quickPicks ?? []) : initialSongs;
+
   return (
     <>
-      <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-black/90 px-5 pb-3 pt-[max(18px,env(safe-area-inset-top))] backdrop-blur-xl">
+      <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-black/95 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl">
         <div className="flex items-center justify-between">
           <Logo />
-          <div className="flex items-center gap-4">
-            <button className="relative">
-              <Bell className="h-6 w-6" />
-              <span className="absolute -right-2 -top-2 grid h-5 min-w-5 place-items-center rounded-full bg-[#ff1744] px-1 text-[10px] font-bold">2</span>
+          <div className="flex items-center gap-3.5">
+            <button onClick={onOpenSearch} className="p-1 text-white/90 hover:text-white" title="Ara">
+              <Search className="h-[22px] w-[22px]" />
+            </button>
+            <button
+              onClick={onUpload}
+              className="flex items-center gap-1 rounded-full bg-[#1F1F1F] border border-white/10 px-2.5 py-1 text-xs font-semibold text-white/90 hover:bg-white/15 transition"
+              title="Bilgisayardan MP3 Yükle"
+            >
+              <Upload className="h-3.5 w-3.5" /> MP3
             </button>
             <Avatar />
           </div>
         </div>
-        <div className="mt-5 flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {moods.map(mood => (
-            <button key={mood} className="shrink-0 rounded-lg bg-[#202020] px-4 py-2.5 text-sm font-semibold hover:bg-[#2b2b2b]">{mood}</button>
-          ))}
+
+        <div className="mt-3.5 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <button
+            onClick={() => onSelectMood(null)}
+            className={`shrink-0 rounded-lg border px-3.5 py-1.5 text-[13px] font-semibold transition ${
+              !selectedMood
+                ? "border-white bg-white text-black font-bold"
+                : "border-[#2E2E2E] bg-[#1F1F1F] text-white hover:bg-[#2B2B2B]"
+            }`}
+          >
+            Tümü
+          </button>
+          {moods.map(mood => {
+            const isActive = selectedMood?.toLowerCase() === mood.toLowerCase();
+            return (
+              <button
+                key={mood}
+                onClick={() => onSelectMood(isActive ? null : mood)}
+                className={`shrink-0 rounded-lg border px-3.5 py-1.5 text-[13px] font-semibold transition ${
+                  isActive
+                    ? "border-white bg-white text-black font-bold"
+                    : "border-[#2E2E2E] bg-[#1F1F1F] text-white hover:bg-[#2B2B2B]"
+                }`}
+              >
+                {mood}
+              </button>
+            );
+          })}
         </div>
       </header>
 
-      {/* Gerçek Veritabanından Gelen Müzikler Banner'ı */}
-      {backendSongs.length > 0 && (
-        <section className="px-5 pt-5">
-          <div className="rounded-2xl border border-red-500/20 bg-gradient-to-br from-red-950/40 via-zinc-900 to-black p-4 shadow-xl">
-            <div className="flex items-center justify-between mb-3 border-b border-white/10 pb-2">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                  Canlı Veritabanı Arşivi ({backendSongs.length} Parça)
-                </span>
+      {!backendConnected && (
+        <div className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200">
+          Backend (:8001) bağlantısı kurulamadı; şu an demo şarkılar gösteriliyor.
+        </div>
+      )}
+
+      {quickPicks.length === 0 ? (
+        <div className="flex min-h-[55vh] flex-col items-center justify-center px-8 text-center">
+          <p className="text-lg font-bold text-white">
+            {selectedMood ? `${selectedMood} için parça bulunamadı` : "Henüz müzik eklenmemiş"}
+          </p>
+          <p className="mt-2 text-[13px] text-white/55 leading-relaxed">
+            {selectedMood
+              ? "Farklı bir ruh hali seçebilir veya Tümü filtresine dönebilirsiniz."
+              : "Sağ üstteki MP3 butonundan veya import scripti ile müzik ekleyebilirsiniz."}
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Speed Dial Bölümü */}
+          {speedDial.length > 0 && (
+            <section className="overflow-hidden border-b border-white/[0.06] bg-[#0B1113] bg-[radial-gradient(circle_at_88%_0%,rgba(26,100,108,.28),transparent_44%),radial-gradient(circle_at_15%_30%,rgba(101,88,31,.2),transparent_44%)] px-4 pb-4 pt-3.5">
+              <div className="mb-3.5 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="grid h-8 w-8 place-items-center rounded-full border border-white/15 bg-[#1E2629] text-[10px] font-extrabold">
+                    TA
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.09em] text-gray-400">
+                      TURAN ASKEROV
+                    </p>
+                    <h1 className="text-[22px] font-extrabold tracking-[-0.03em]">Speed dial</h1>
+                  </div>
+                </div>
+                <ChevronRight className="h-5 w-5 text-white/75" />
               </div>
-              {onUpload && (
-                <button
-                  onClick={onUpload}
-                  className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20 transition active:scale-95"
-                >
-                  <Upload className="h-3.5 w-3.5" /> MP3 Yükle
-                </button>
-              )}
+
+              <div className="grid grid-cols-3 gap-2">
+                {speedDial.map((song, index) => {
+                  const isPlayingThis = currentSongId === song.id;
+                  const isHighlighted = isPlayingThis || index === 0;
+                  return (
+                    <button
+                      key={song.id}
+                      onClick={() => onPlay(song)}
+                      className={`relative aspect-square overflow-hidden rounded-lg bg-[#1A1A1A] text-left transition ${
+                        isPlayingThis
+                          ? "ring-2 ring-[#ff0a3d]"
+                          : isHighlighted
+                            ? "ring-2 ring-white"
+                            : ""
+                      }`}
+                    >
+                      <Cover song={song} url={getCover(song)} className="h-full w-full" rounded="rounded-lg" />
+                      {song.isLiked && (
+                        <span className="absolute right-1.5 top-1.5 rounded-full bg-black/55 p-1">
+                          <Bookmark className="h-3 w-3 fill-white text-white" />
+                        </span>
+                      )}
+                      <span className="absolute inset-x-0 bottom-0 bg-black/70 px-2 py-1">
+                        <span className="block truncate text-[12px] font-bold text-white">{song.title}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 flex justify-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                <span className="h-1.5 w-1.5 rounded-full bg-white/30" />
+                <span className="h-1.5 w-1.5 rounded-full bg-white/30" />
+              </div>
+            </section>
+          )}
+
+          {/* Tekrar Dinle */}
+          {forgottenFavourites.length > 0 && (
+            <section className="mt-5">
+              <h2 className="px-4 text-[21px] font-extrabold tracking-[-0.02em]">Tekrar Dinle</h2>
+              <div className="mt-3 flex gap-3.5 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {forgottenFavourites.map(song => (
+                  <button
+                    key={song.id}
+                    onClick={() => onPlay(song)}
+                    className="w-[152px] shrink-0 text-left"
+                  >
+                    <Cover song={song} url={getCover(song)} className="aspect-square w-full" rounded="rounded-lg" />
+                    <p className="mt-2 truncate text-[14px] font-bold text-white">{song.title}</p>
+                    <p className="mt-0.5 truncate text-[12px] text-gray-400">Şarkı · {song.artist}</p>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Hızlı Seçimler */}
+          <section className="mt-6 px-4">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-[21px] font-extrabold tracking-[-0.02em]">
+                {selectedMood ? `${selectedMood} Parçaları` : "Hızlı Seçimler"}
+              </h2>
+              <button
+                onClick={() => quickPicks[0] && onPlay(quickPicks[0])}
+                className="rounded-full border border-white/25 px-3 py-1 text-xs font-semibold text-white hover:bg-white/10"
+              >
+                Tümünü Çal
+              </button>
             </div>
-            <div className="space-y-1">
-              {backendSongs.map(song => (
+            <div className="space-y-0.5">
+              {quickPicks.map(song => (
                 <SongRow
                   key={song.id}
                   song={song}
                   cover={getCover(song)}
-                  onSelect={() => onPlay(song, true)}
+                  onSelect={() => onPlay(song)}
+                  onLikePress={() => onLike(song)}
+                  isCurrentlyPlaying={currentSongId === song.id}
+                  compact
                 />
               ))}
             </div>
-          </div>
-        </section>
+          </section>
+        </>
       )}
-
-      <section className="overflow-hidden bg-[radial-gradient(circle_at_90%_0%,rgba(26,100,108,.35),transparent_42%),radial-gradient(circle_at_20%_35%,rgba(101,88,31,.25),transparent_43%)] px-5 pb-8 pt-7">
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Avatar />
-            <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-white/55">Turan Askerov</p>
-              <h1 className="text-[27px] font-bold tracking-[-0.04em]">Speed dial</h1>
-            </div>
-          </div>
-          <ChevronRight className="h-7 w-7" />
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          {initialSongs.slice(0, 9).map((song, index) => (
-            <button key={song.id} onClick={() => onPlay(song)} className={`relative aspect-square overflow-hidden rounded-lg text-left ${index === 0 ? "ring-[5px] ring-white" : ""}`}>
-              <Cover song={song} url={getCover(song)} className="h-full w-full" rounded="rounded-lg" />
-              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-2.5 pb-2 pt-8">
-                <span className="block truncate text-[13px] font-bold">{index === 0 ? "Piano" : index === 1 ? "Metallica" : index === 2 ? "Liked music" : song.title}</span>
-              </span>
-              {index < 3 && <Bookmark className="absolute right-2 top-2 h-4 w-4 rotate-12 fill-white text-white" />}
-            </button>
-          ))}
-        </div>
-        <div className="mt-3 flex justify-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-white" /><span className="h-2 w-2 rounded-full bg-white/35" /><span className="h-2 w-2 rounded-full bg-white/35" />
-        </div>
-      </section>
-
-      <section className="mt-2">
-        <h2 className="px-5 text-[25px] font-bold tracking-[-0.035em]">Forgotten favourites</h2>
-        <div className="mt-4 flex gap-4 overflow-x-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {initialSongs.slice(0, 5).map(song => (
-            <button key={song.id} onClick={() => onPlay(song)} className="w-[190px] shrink-0 text-left">
-              <Cover song={song} url={getCover(song)} className="aspect-square w-full" rounded="rounded-md" />
-              <p className="mt-2 truncate text-[15px] font-semibold">{song.title}</p>
-              <p className="truncate text-[13px] text-white/55">Song · {song.artist}</p>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="mt-9 px-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-[25px] font-bold tracking-[-0.035em]">Covers and remixes</h2>
-          <button className="rounded-full border border-white/25 px-3 py-1.5 text-xs font-semibold">Play all</button>
-        </div>
-        {initialSongs.slice(3, 10).map(song => <SongRow key={song.id} song={song} cover={getCover(song)} onSelect={() => onPlay(song)} compact />)}
-      </section>
     </>
   );
 }
@@ -735,17 +913,6 @@ function SamplesScreen({ getCover, onPlay }: { getCover: (song: Song) => string 
           </button>
         ))}
       </div>
-    </div>
-  );
-}
-
-function UpgradeScreen() {
-  return (
-    <div className="flex min-h-[calc(100dvh-160px)] flex-col items-center justify-center px-8 text-center">
-      <span className="grid h-16 w-16 place-items-center rounded-full bg-[#ff0a3d]"><Play className="ml-1 h-7 w-7 fill-white" /></span>
-      <h1 className="mt-6 text-3xl font-bold tracking-[-0.04em]">Music App Premium</h1>
-      <p className="mt-3 max-w-sm text-white/60">Ad-free music, background play and downloads for uninterrupted listening.</p>
-      <button className="mt-8 rounded-full bg-white px-7 py-3 font-bold text-black">Try it free</button>
     </div>
   );
 }

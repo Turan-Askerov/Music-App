@@ -1,24 +1,28 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
   Image,
+  ScrollView,
   TouchableOpacity,
   Modal,
   StyleSheet,
   Dimensions,
   ActivityIndicator,
   Alert,
+  Animated,
+  PanResponder,
+  Platform,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import Slider from "@react-native-community/slider";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons, MaterialIcons } from "@expo/vector-icons";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { usePlayer } from "../context/PlayerContext";
 import { getFullMediaUrl } from "../services/api";
 
-const { width } = Dimensions.get("window");
-const COVER_SIZE = width - 48;
+const { width, height: screenHeight } = Dimensions.get("window");
+const COVER_SIZE = (Platform.OS === "web" ? Math.min(width, 480) : width) - 44;
 
 function formatTime(seconds: number): string {
   if (isNaN(seconds) || seconds < 0) return "0:00";
@@ -56,6 +60,87 @@ export const FullPlayer: React.FC = () => {
 
   const [isSliding, setIsSliding] = useState(false);
   const [sliderValue, setSliderValue] = useState(0);
+  const [isDisliked, setIsDisliked] = useState(false);
+  const isSlidingRef = useRef(false);
+  const translateY = useRef(new Animated.Value(0)).current;
+  const closeFullPlayerRef = useRef(closeFullPlayer);
+  closeFullPlayerRef.current = closeFullPlayer;
+
+  useEffect(() => {
+    if (isFullPlayerOpen) {
+      translateY.setValue(screenHeight);
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 240,
+        useNativeDriver: Platform.OS !== "web",
+      }).start();
+    }
+  }, [isFullPlayerOpen, translateY]);
+
+  const handleCloseAnimated = () => {
+    Animated.timing(translateY, {
+      toValue: screenHeight,
+      duration: 180,
+      useNativeDriver: Platform.OS !== "web",
+    }).start(() => {
+      closeFullPlayerRef.current();
+    });
+  };
+
+  const backdropOpacity = translateY.interpolate({
+    inputRange: [0, screenHeight],
+    outputRange: [0.55, 0],
+    extrapolate: "clamp",
+  });
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => !isSlidingRef.current,
+      onStartShouldSetPanResponderCapture: () => false,
+      onMoveShouldSetPanResponder: (_, gestureState) =>
+        !isSlidingRef.current &&
+        gestureState.dy > 8 &&
+        Math.abs(gestureState.dy) > Math.abs(gestureState.dx) * 1.2,
+      onMoveShouldSetPanResponderCapture: (_, gestureState) =>
+        !isSlidingRef.current &&
+        gestureState.dy > 8 &&
+        Math.abs(gestureState.dy) > Math.abs(gestureState.dx) * 1.2,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, gestureState) => {
+        if (gestureState.dy > 0) {
+          translateY.setValue(gestureState.dy);
+        } else {
+          translateY.setValue(0);
+        }
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        if (gestureState.dy > 80 || gestureState.vy > 0.45) {
+          Animated.timing(translateY, {
+            toValue: screenHeight,
+            duration: 180,
+            useNativeDriver: Platform.OS !== "web",
+          }).start(() => {
+            closeFullPlayerRef.current();
+          });
+        } else {
+          Animated.spring(translateY, {
+            toValue: 0,
+            useNativeDriver: Platform.OS !== "web",
+            tension: 80,
+            friction: 12,
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(translateY, {
+          toValue: 0,
+          useNativeDriver: Platform.OS !== "web",
+          tension: 80,
+          friction: 12,
+        }).start();
+      },
+    })
+  ).current;
 
   // Video oynatıcı (eğer video/klip varsa)
   const videoSource = currentTrack?.has_video && currentTrack.video_url
@@ -98,42 +183,80 @@ export const FullPlayer: React.FC = () => {
   return (
     <Modal
       visible={isFullPlayerOpen}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      onRequestClose={closeFullPlayer}
+      transparent
+      animationType="none"
+      statusBarTranslucent
+      onRequestClose={handleCloseAnimated}
     >
       <SafeAreaProvider>
-        <SafeAreaView style={styles.container}>
-        {/* Üst Başlık ve Klip/Şarkı Geçiş Butonları */}
+        <View style={styles.modalBackdrop}>
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.dimOverlay, { opacity: backdropOpacity }]}
+          />
+          <Animated.View
+            collapsable={false}
+            style={[
+              styles.animatedSheet,
+              Platform.OS === "web" && styles.webSheet,
+              { transform: [{ translateY }] },
+            ]}
+          >
+            {/* Albüm kapağından yumuşak ambiyans arka plan */}
+            {coverUrl && (
+              <Image
+                source={{ uri: coverUrl }}
+                blurRadius={70}
+                style={styles.ambientBgImage}
+                pointerEvents="none"
+              />
+            )}
+            <View style={styles.ambientScrim} pointerEvents="none" />
+
+            <SafeAreaView style={styles.container}>
+              <View
+                collapsable={false}
+                style={styles.gestureRoot}
+                {...panResponder.panHandlers}
+              >
+        {/* Üst Başlık: Kapat, Şarkı/Video İkon Geçişi, Cast ve Menü */}
         <View style={styles.topBar}>
-          <TouchableOpacity onPress={closeFullPlayer} style={styles.topIconButton}>
-            <Ionicons name="chevron-down" size={28} color="#FFFFFF" />
+          <TouchableOpacity onPress={handleCloseAnimated} style={styles.topIconButton}>
+            <Ionicons name="chevron-down" size={26} color="#FFFFFF" />
           </TouchableOpacity>
 
-          {/* Şarkı / Video Geçiş Hapları */}
           <View style={styles.modeToggleContainer}>
             <TouchableOpacity
               style={[styles.modePill, mode === "audio" && styles.activeModePill]}
               onPress={() => setMode("audio")}
             >
-              <Text style={[styles.modePillText, mode === "audio" && styles.activeModePillText]}>
-                Şarkı
-              </Text>
+              <Ionicons
+                name="headset"
+                size={19}
+                color={mode === "audio" ? "#FFFFFF" : "rgba(255,255,255,0.65)"}
+              />
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[styles.modePill, mode === "video" && styles.activeModePill]}
               onPress={() => setMode("video")}
             >
-              <Text style={[styles.modePillText, mode === "video" && styles.activeModePillText]}>
-                Video
-              </Text>
+              <MaterialCommunityIcons
+                name="play-box-outline"
+                size={19}
+                color={mode === "video" ? "#FFFFFF" : "rgba(255,255,255,0.65)"}
+              />
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity style={styles.topIconButton}>
-            <Ionicons name="ellipsis-vertical" size={22} color="#FFFFFF" />
-          </TouchableOpacity>
+          <View style={styles.topRightActions}>
+            <TouchableOpacity style={styles.topIconButton}>
+              <MaterialIcons name="cast" size={22} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.topIconButton}>
+              <Ionicons name="ellipsis-vertical" size={21} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Medya Alanı (Kapak veya Video) */}
@@ -160,7 +283,7 @@ export const FullPlayer: React.FC = () => {
               </View>
             )
           ) : (
-            <View style={styles.coverWrapper}>
+            <View style={styles.coverWrapper} pointerEvents="none">
               {coverUrl ? (
                 <Image source={{ uri: coverUrl }} style={styles.coverImage} />
               ) : (
@@ -172,43 +295,96 @@ export const FullPlayer: React.FC = () => {
           )}
         </View>
 
-        {/* Parça Bilgileri ve Beğen Butonu */}
-        <View style={styles.metaContainer}>
-          <View style={styles.titleArtistWrapper}>
+        {/* Parça Başlığı (> ikonu ile) ve Sanatçı */}
+        <TouchableOpacity activeOpacity={0.8} style={styles.metaContainer}>
+          <View style={styles.titleRow}>
             <Text style={styles.trackTitle} numberOfLines={1}>
               {currentTrack.title}
             </Text>
-            <Text style={styles.trackArtist} numberOfLines={1}>
-              {currentTrack.artist} {currentTrack.album ? `· ${currentTrack.album}` : ""}
-            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={22}
+              color="rgba(255,255,255,0.72)"
+              style={{ marginLeft: 6 }}
+            />
+          </View>
+          <Text style={styles.trackArtist} numberOfLines={1}>
+            {currentTrack.artist}
+          </Text>
+        </TouchableOpacity>
+
+        {/* Yatay Kaydırılabilir Aksiyon Hapları (Beğen/Beğenme, Şarkı Sözü, Yorumlar, İndir, Kaydet, Paylaş) */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.actionPillsScroll}
+          contentContainerStyle={styles.actionPillsRow}
+        >
+          <View style={styles.actionPillGroup}>
+            <TouchableOpacity
+              style={styles.pillHalfButton}
+              onPress={() => {
+                setIsDisliked(false);
+                toggleLike(currentTrack);
+              }}
+            >
+              <Ionicons
+                name={currentTrack.is_liked ? "thumbs-up" : "thumbs-up-outline"}
+                size={18}
+                color="#FFFFFF"
+              />
+              <Text style={styles.actionPillText}>
+                {currentTrack.is_liked ? "Beğenildi" : "Beğen"}
+              </Text>
+            </TouchableOpacity>
+            <View style={styles.pillDivider} />
+            <TouchableOpacity
+              style={styles.pillHalfButton}
+              onPress={() => setIsDisliked(prev => !prev)}
+            >
+              <Ionicons
+                name={isDisliked ? "thumbs-down" : "thumbs-down-outline"}
+                size={18}
+                color="#FFFFFF"
+              />
+            </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
-            onPress={handleDownloadPress}
-            style={styles.likeButton}
-          >
-            {isDownloading ? (
-              <ActivityIndicator size="small" color="#FF0A3D" />
-            ) : (
-              <Ionicons
-                name={downloaded ? "checkmark-circle" : "arrow-down-circle-outline"}
-                size={26}
-                color={downloaded ? "#22C55E" : "#FFFFFF"}
-              />
-            )}
+          <TouchableOpacity style={styles.actionPill}>
+            <MaterialIcons name="format-quote" size={19} color="#FFFFFF" />
+            <Text style={styles.actionPillText}>Şarkı Sözü</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
-            onPress={() => toggleLike(currentTrack)}
-            style={styles.likeButton}
-          >
-            <Ionicons
-              name={currentTrack.is_liked ? "heart" : "heart-outline"}
-              size={26}
-              color={currentTrack.is_liked ? "#FF0A3D" : "#FFFFFF"}
-            />
+          <TouchableOpacity style={styles.actionPill}>
+            <MaterialCommunityIcons name="comment-text-outline" size={18} color="#FFFFFF" />
+            <Text style={styles.actionPillText}>Yorumlar</Text>
           </TouchableOpacity>
-        </View>
+
+          {Platform.OS !== "web" && (
+            <TouchableOpacity style={styles.actionPill} onPress={handleDownloadPress}>
+              {isDownloading ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Ionicons
+                  name={downloaded ? "checkmark-circle" : "arrow-down-circle-outline"}
+                  size={18}
+                  color={downloaded ? "#22C55E" : "#FFFFFF"}
+                />
+              )}
+              <Text style={styles.actionPillText}>{downloaded ? "İndirildi" : "İndir"}</Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity style={styles.actionPill}>
+            <MaterialIcons name="playlist-add" size={20} color="#FFFFFF" />
+            <Text style={styles.actionPillText}>Kaydet</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.actionPill}>
+            <Ionicons name="arrow-redo-outline" size={19} color="#FFFFFF" />
+            <Text style={styles.actionPillText}>Paylaş</Text>
+          </TouchableOpacity>
+        </ScrollView>
 
         {/* İlerleme Çubuğu (Seek Bar) */}
         <View style={styles.sliderContainer}>
@@ -217,14 +393,19 @@ export const FullPlayer: React.FC = () => {
             minimumValue={0}
             maximumValue={duration > 0 ? duration : 100}
             value={currentPos}
-            minimumTrackTintColor="#FF0A3D"
-            maximumTrackTintColor="#444444"
+            minimumTrackTintColor="#FFFFFF"
+            maximumTrackTintColor="rgba(255,255,255,0.22)"
             thumbTintColor="#FFFFFF"
+            onSlidingStart={() => {
+              isSlidingRef.current = true;
+            }}
             onValueChange={val => {
+              isSlidingRef.current = true;
               setIsSliding(true);
               setSliderValue(val);
             }}
             onSlidingComplete={async val => {
+              isSlidingRef.current = false;
               setIsSliding(false);
               await seekTo(val);
             }}
@@ -240,9 +421,10 @@ export const FullPlayer: React.FC = () => {
           <TouchableOpacity onPress={toggleShuffle} style={styles.sideControlButton}>
             <Ionicons
               name="shuffle"
-              size={24}
-              color={isShuffle ? "#FF0A3D" : "#888888"}
+              size={26}
+              color={isShuffle ? "#FFFFFF" : "rgba(255,255,255,0.75)"}
             />
+            {isShuffle && <View style={styles.activeDot} />}
           </TouchableOpacity>
 
           <TouchableOpacity onPress={skipPrevious} style={styles.mainControlButton}>
@@ -252,7 +434,7 @@ export const FullPlayer: React.FC = () => {
           <TouchableOpacity onPress={togglePlay} style={styles.playPauseCircle}>
             <Ionicons
               name={isPlaying ? "pause" : "play"}
-              size={36}
+              size={34}
               color="#000000"
               style={!isPlaying ? { marginLeft: 3 } : undefined}
             />
@@ -265,72 +447,118 @@ export const FullPlayer: React.FC = () => {
           <TouchableOpacity onPress={toggleRepeat} style={styles.sideControlButton}>
             <Ionicons
               name="repeat"
-              size={24}
-              color={isRepeat ? "#FF0A3D" : "#888888"}
+              size={26}
+              color={isRepeat ? "#FFFFFF" : "rgba(255,255,255,0.75)"}
             />
+            {isRepeat && <View style={styles.activeDot} />}
           </TouchableOpacity>
         </View>
-        </SafeAreaView>
+
+        {/* Alt Sıra Tutamağı ve Mix Başlığı */}
+        <TouchableOpacity activeOpacity={0.75} style={styles.bottomQueueBar}>
+          <View style={styles.bottomHandle} />
+          <Text style={styles.bottomMixLabel} numberOfLines={1}>
+            {currentTrack.title} mix
+          </Text>
+        </TouchableOpacity>
+              </View>
+            </SafeAreaView>
+          </Animated.View>
+        </View>
       </SafeAreaProvider>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "transparent",
+  },
+  dimOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "#000000",
+  },
+  animatedSheet: {
+    flex: 1,
+    backgroundColor: "#14120C",
+    overflow: "hidden",
+  },
+  ambientBgImage: {
+    ...StyleSheet.absoluteFill,
+    opacity: 0.45,
+    transform: [{ scale: 1.25 }],
+  },
+  ambientScrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "rgba(14, 12, 8, 0.72)",
+  },
+  webSheet: {
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
+    userSelect: "none",
+    touchAction: "pan-x",
+  } as any,
   container: {
     flex: 1,
-    backgroundColor: "#000000",
+    backgroundColor: "transparent",
+  },
+  gestureRoot: {
+    flex: 1,
     justifyContent: "space-between",
-    paddingBottom: 24,
+    paddingBottom: 14,
   },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingHorizontal: 14,
+    paddingTop: 4,
+  },
+  topRightActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
   topIconButton: {
     padding: 8,
   },
   modeToggleContainer: {
     flexDirection: "row",
-    backgroundColor: "#1A1A1A",
-    borderRadius: 20,
+    backgroundColor: "rgba(0,0,0,0.42)",
+    borderRadius: 22,
     padding: 3,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.06)",
   },
   modePill: {
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 16,
+    width: 44,
+    height: 32,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
   },
   activeModePill: {
-    backgroundColor: "#333333",
-  },
-  modePillText: {
-    color: "#888888",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  activeModePillText: {
-    color: "#FFFFFF",
+    backgroundColor: "rgba(255,255,255,0.16)",
   },
   mediaContainer: {
     alignItems: "center",
     justifyContent: "center",
-    marginVertical: 16,
+    marginTop: 8,
+    marginBottom: 8,
   },
   coverWrapper: {
     width: COVER_SIZE,
     height: COVER_SIZE,
-    borderRadius: 8,
+    borderRadius: 12,
     overflow: "hidden",
     backgroundColor: "#1A1A1A",
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.5,
-    shadowRadius: 12,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.55,
+    shadowRadius: 16,
+    elevation: 10,
   },
   coverImage: {
     width: "100%",
@@ -380,43 +608,85 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   metaContainer: {
+    paddingHorizontal: 22,
+    marginTop: 4,
+  },
+  titleRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 24,
-  },
-  titleArtistWrapper: {
-    flex: 1,
-    marginRight: 16,
   },
   trackTitle: {
     color: "#FFFFFF",
     fontSize: 22,
     fontWeight: "800",
+    letterSpacing: -0.3,
+    flexShrink: 1,
   },
   trackArtist: {
-    color: "#AAAAAA",
+    color: "rgba(255,255,255,0.68)",
     fontSize: 15,
-    marginTop: 4,
+    marginTop: 3,
   },
-  likeButton: {
-    padding: 8,
+  actionPillsScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginTop: 14,
+  },
+  actionPillsRow: {
+    paddingHorizontal: 22,
+    gap: 8,
+    alignItems: "center",
+  },
+  actionPillGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.11)",
+    paddingHorizontal: 4,
+  },
+  pillHalfButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    paddingHorizontal: 12,
+    height: "100%",
+  },
+  pillDivider: {
+    width: 1,
+    height: 18,
+    backgroundColor: "rgba(255,255,255,0.18)",
+  },
+  actionPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.11)",
+    paddingHorizontal: 15,
+  },
+  actionPillText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "600",
   },
   sliderContainer: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     marginTop: 10,
   },
   slider: {
     width: "100%",
-    height: 36,
+    height: 32,
   },
   timeLabelsRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
+    marginTop: -2,
   },
   timeText: {
-    color: "#777777",
+    color: "rgba(255,255,255,0.62)",
     fontSize: 12,
     fontVariant: ["tabular-nums"],
   },
@@ -424,21 +694,48 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 24,
-    marginVertical: 12,
+    paddingHorizontal: 22,
+    marginTop: 6,
+    marginBottom: 8,
   },
   sideControlButton: {
     padding: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  activeDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#FFFFFF",
+    marginTop: 3,
   },
   mainControlButton: {
     padding: 8,
   },
   playPauseCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 70,
+    height: 70,
+    borderRadius: 35,
     backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
+  },
+  bottomQueueBar: {
+    alignItems: "center",
+    paddingTop: 6,
+    paddingHorizontal: 24,
+  },
+  bottomHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "rgba(255,255,255,0.28)",
+    marginBottom: 12,
+  },
+  bottomMixLabel: {
+    color: "rgba(255,255,255,0.8)",
+    fontSize: 13,
+    fontWeight: "600",
   },
 });

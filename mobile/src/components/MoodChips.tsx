@@ -13,6 +13,7 @@ export const MoodChips: React.FC<MoodChipsProps> = ({ selectedMood, onSelectMood
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
+      style={styles.scrollView}
       contentContainerStyle={styles.container}
     >
       <TouchableOpacity
@@ -39,10 +40,15 @@ export const MoodChips: React.FC<MoodChipsProps> = ({ selectedMood, onSelectMood
 };
 
 const styles = StyleSheet.create({
+  scrollView: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   container: {
     paddingHorizontal: 16,
     paddingVertical: 10,
     gap: 8,
+    alignItems: "center",
   },
   chip: {
     paddingHorizontal: 14,

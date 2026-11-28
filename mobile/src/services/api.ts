@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { NativeModules, Platform } from "react-native";
 import { getExpoGoProjectConfig, isRunningInExpoGo } from "expo";
-import { Track, Playlist } from "../types";
+import { Track, Playlist, HomeFeed } from "../types";
 
 const SERVER_URL_STORAGE_KEY = "@music_app_server_url";
 // Android emülatör için 10.0.2.2:8001, yerel PC için localhost:8001
@@ -101,6 +101,14 @@ export async function getServerUrl(): Promise<string> {
   const detected = getDetectedExpoBackendUrl();
 
   if (!stored) {
+    if (Platform.OS === "web") {
+      const webHost =
+        typeof window !== "undefined" && window.location?.hostname
+          ? window.location.hostname
+          : "localhost";
+      cachedServerUrl = `http://${webHost}:8001`;
+      return cachedServerUrl;
+    }
     cachedServerUrl = detected || DEFAULT_SERVER_URL;
     return cachedServerUrl;
   }
@@ -176,6 +184,14 @@ export async function fetchPlaylists(): Promise<Playlist[]> {
   const base = await getServerUrl();
   const res = await fetchWithTimeout(`${base}/api/v1/playlists`, undefined, 4000);
   if (!res.ok) throw new Error("Çalma listeleri alınamadı");
+  return await res.json();
+}
+
+export async function fetchHomeFeed(mood?: string | null): Promise<HomeFeed> {
+  const base = await getServerUrl();
+  const qs = mood ? `?mood=${encodeURIComponent(mood)}` : "";
+  const res = await fetchWithTimeout(`${base}/api/v1/home${qs}`, undefined, 5000);
+  if (!res.ok) throw new Error("Ana sayfa verileri alınamadı");
   return await res.json();
 }
 

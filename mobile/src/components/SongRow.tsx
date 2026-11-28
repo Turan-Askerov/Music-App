@@ -3,6 +3,7 @@ import {
   View,
   Text,
   Image,
+  Platform,
   TouchableOpacity,
   ActivityIndicator,
   Alert,
@@ -93,17 +94,19 @@ export const SongRow: React.FC<SongRowProps> = ({
         </Text>
       </View>
 
-      <TouchableOpacity onPress={handleDownloadPress} style={styles.actionButton}>
-        {isDownloading ? (
-          <ActivityIndicator size="small" color="#FF0A3D" />
-        ) : (
-          <Ionicons
-            name={downloaded ? "checkmark-circle" : "arrow-down-circle-outline"}
-            size={21}
-            color={downloaded ? "#22C55E" : "#999999"}
-          />
-        )}
-      </TouchableOpacity>
+      {Platform.OS !== "web" && (
+        <TouchableOpacity onPress={handleDownloadPress} style={styles.actionButton}>
+          {isDownloading ? (
+            <ActivityIndicator size="small" color="#FF0A3D" />
+          ) : (
+            <Ionicons
+              name={downloaded ? "checkmark-circle" : "arrow-down-circle-outline"}
+              size={21}
+              color={downloaded ? "#22C55E" : "#999999"}
+            />
+          )}
+        </TouchableOpacity>
+      )}
 
       <TouchableOpacity onPress={onLikePress} style={styles.actionButton}>
         <Ionicons

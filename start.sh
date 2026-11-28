@@ -84,13 +84,9 @@ setup_mobile() {
     fi
 }
 
-# Web prototip ortam kontrolü
+# Web ortam kontrolü (Expo Web artık mobile/ altından ortak UI ile çalışır)
 setup_web() {
-    cd "$PROJECT_ROOT/web-prototype"
-    if [ ! -d "node_modules" ]; then
-        echo "[!] Web prototip bağımlılıkları (node_modules) bulunamadı, kuruluyor..."
-        npm install
-    fi
+    setup_mobile
 }
 
 # Port kontrolü ve otomatik temizlik
@@ -135,7 +131,6 @@ check_and_free_ports() {
             ;;
         all)
             cleanup_port 8001
-            cleanup_port 8080
             cleanup_port 8082
             ;;
     esac
@@ -168,14 +163,14 @@ if [ "$MODE" = "backend" ]; then
     exec ./venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
 fi
 
-# Sadece Web modu (Hızlı Bakış - 8080)
+# Sadece Web modu (Ortak Expo Web UI - 8080)
 if [ "$MODE" = "web" ]; then
     check_and_free_ports
     setup_web
-    echo "[*] Yalnızca Web Arayüz Prototipi başlatılıyor (Port 8080)..."
+    echo "[*] Yalnızca Ortak Expo Web Arayüzü başlatılıyor (Port 8080)..."
     echo "[*] Web Adresi: http://localhost:8080"
-    cd "$PROJECT_ROOT/web-prototype"
-    exec npm run dev
+    cd "$PROJECT_ROOT/mobile"
+    exec npx expo start --web --port 8080
 fi
 
 # Sadece Mobil modu
@@ -187,7 +182,7 @@ if [ "$MODE" = "mobile" ]; then
     exec npx expo start --port 8082 "${EXPO_ARGS[@]}"
 fi
 
-# Sadece Backend + Web modu (Mobil olmadan)
+# Sadece Backend + Web modu (Ortak Expo Web UI)
 if [ "$MODE" = "no-mobile" ]; then
     trap cleanup SIGINT SIGTERM EXIT
     check_and_free_ports
@@ -195,7 +190,7 @@ if [ "$MODE" = "no-mobile" ]; then
     setup_web
 
     echo "==============================================="
-    echo "🎵 Music App: Backend + Web Başlatılıyor"
+    echo "🎵 Music App: Backend + Ortak Web Başlatılıyor"
     echo "==============================================="
     echo "[1/2] FastAPI Backend başlatılıyor (http://localhost:8001)..."
     if [ -n "$LAN_IP" ]; then
@@ -207,28 +202,25 @@ if [ "$MODE" = "no-mobile" ]; then
     sleep 1
 
     echo ""
-    echo "[2/2] Web Arayüzü başlatılıyor (http://localhost:8080)..."
+    echo "[2/2] Ortak Expo Web Arayüzü başlatılıyor (http://localhost:8080)..."
     echo "      Durdurmak için: Ctrl + C"
     echo "==============================================="
-    cd "$PROJECT_ROOT/web-prototype"
-    npm run dev
+    cd "$PROJECT_ROOT/mobile"
+    npx expo start --web --port 8080
     exit 0
 fi
 
-# Birlikte Çalıştırma Modu (Varsayılan: Backend + Web + Mobil)
+# Birlikte Çalıştırma Modu (Varsayılan: Backend + Ortak Expo Mobil & Web)
 trap cleanup SIGINT SIGTERM EXIT
 
 check_and_free_ports
 setup_backend
-if [ "$MODE" != "no-web" ]; then
-    setup_web
-fi
 setup_mobile
 
 echo "==============================================="
 echo "🎵 Music App: Tam Sistem Başlatılıyor"
 echo "==============================================="
-echo "[1/3] FastAPI Backend başlatılıyor..."
+echo "[1/2] FastAPI Backend başlatılıyor..."
 echo "      Backend API        : http://localhost:8001"
 echo "      API Dokümantasyonu : http://localhost:8001/docs"
 if [ -n "$LAN_IP" ]; then
@@ -240,20 +232,11 @@ cd "$PROJECT_ROOT/backend"
 BACKEND_PID=$!
 sleep 1
 
-if [ "$MODE" != "no-web" ]; then
-    echo ""
-    echo "[2/3] Web Arayüzü (Hızlı Bakış) başlatılıyor..."
-    echo "      Web Localhost      : http://localhost:8080"
-    cd "$PROJECT_ROOT/web-prototype"
-    npm run dev &
-    WEB_PID=$!
-    sleep 1
-fi
-
 echo ""
-echo "[3/3] Expo Mobil Uygulaması başlatılıyor..."
+echo "[2/2] Expo (Mobil + Ortak Web UI) başlatılıyor..."
+echo "      Web (Ortak UI)     : http://localhost:8082"
 echo "      Expo Port          : 8082"
-echo "      Kısayollar         : [a] Android, [r] Reload, [c] QR Kod"
+echo "      Kısayollar         : [w] Web aç, [a] Android, [r] Reload, [c] QR Kod"
 echo "      Durdurmak için     : Ctrl + C"
 echo "==============================================="
 echo ""
